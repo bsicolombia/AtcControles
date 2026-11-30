@@ -589,7 +589,6 @@ class ConciliacionSAPView(
 class ConsultaOrdenView(RolRequeridoMixin, TemplateView):
     roles_permitidos = ROLES_ALMACEN
     template_name = "operaciones/consulta_orden.html"
-    por_pagina = 25
 
     @staticmethod
     def _n(valor):
@@ -909,12 +908,6 @@ class ConsultaOrdenView(RolRequeridoMixin, TemplateView):
             mostrar_listado=True,
         )
 
-        if (
-            not detalle
-            and q
-            and Operacion.objects.filter(numero_orden=q).exists()
-        ):
-            detalle = q
 
         # ---------------- Detalle de una orden ----------------
         if detalle:
@@ -1158,27 +1151,22 @@ class ConsultaOrdenView(RolRequeridoMixin, TemplateView):
                 ),
             })
 
-        # Paginación
+                # ---------------- Listado sin paginación ----------------
         params = g.copy()
         params.pop("page", None)
         params.pop("detalle", None)
 
-        paginator = Paginator(
-            qs,
-            self.por_pagina,
-        )
+        total_ordenes = qs.count()
 
         ctx.update(
-            page_obj=paginator.get_page(
-                g.get("page")
-            ),
-            total_ordenes=paginator.count,
+            ordenes=qs,
+            total_ordenes=total_ordenes,
             migas=migas,
             querystring=params.urlencode(),
         )
 
         # Órdenes candidatas
-        if q and paginator.count == 0:
+        if q and total_ordenes == 0:
             ctx["candidatas"] = (
                 Operacion.objects
                 .filter(numero_orden__startswith=q[:6])

@@ -217,7 +217,7 @@
     </div>
 
     <div class="foot">
-      <a href="{% url 'almacen:entregas' %}" class="btn sec" style="text-decoration:none">Cancelar</a>
+      <a href="{% url 'almacen:asignaciones' %}" class="btn sec" style="text-decoration:none">Cancelar</a>
       <span>
         <b id="total-gen">0</b> pieza(s) &nbsp;
         <button class="btn" id="btn-guardar" type="submit" disabled>Registrar entrega</button>
@@ -243,6 +243,20 @@
 (function () {
 
   var $ = function (id) { return document.getElementById(id); };
+
+  // Evitar que ENTER envíe el formulario automáticamente
+  $("form-entrega").addEventListener("keydown", function (e) {
+
+    if (e.key === "Enter") {
+
+      // Permitir Enter en el textarea de observaciones
+      if (e.target.tagName === "TEXTAREA") return;
+
+      // Evitar envío automático
+      e.preventDefault();
+    }
+
+  });
 
   var urlInfo = "{% url 'almacen:api_unidades' %}";
   var urlSerial = "{% url 'almacen:api_validar_serial' %}";

@@ -176,8 +176,24 @@
 
 /* TABLAS */
 .cons-scroll {
-    max-height: 62vh; overflow: auto; margin: 4px 12px 12px;
-    border: 1px solid var(--borde); border-radius: 7px; background: #fff; scrollbar-gutter: stable;
+    max-height: 650px;
+    overflow: auto;
+    margin: 4px 12px 12px;
+    border: 1px solid var(--borde);
+    border-radius: 7px;
+    background: #fff;
+    scrollbar-gutter: stable;
+}
+
+.cons-scroll .tabla-c {
+    min-width: 1200px;
+    width: 100%;
+}
+
+.cons-scroll .tabla-c thead th {
+    position: sticky;
+    top: 0;
+    z-index: 10;
 }
 .tabla-c { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 10px; }
 .tabla-c th {
@@ -842,7 +858,7 @@ a.cel:hover { filter: brightness(.93); box-shadow: 0 0 0 1px currentColor; }
                 </thead>
 
                 <tbody>
-                    {% for o in page_obj %}
+                    {% for o in ordenes %}
                         <tr>
                             <td><a href="?detalle={{ o.numero_orden|urlencode }}" class="orden">{{ o.numero_orden }}</a></td>
                             <td>{{ o.numero_cuenta_contrato|default:"—" }}</td>
@@ -932,19 +948,6 @@ a.cel:hover { filter: brightness(.93); box-shadow: 0 0 0 1px currentColor; }
             </table>
         </div>
 
-        {% if page_obj.has_other_pages %}
-            <nav class="cons-paginacion" aria-label="Paginación de órdenes">
-                {% if page_obj.has_previous %}
-                    <a class="btn-mini" href="?{{ querystring }}&page={{ page_obj.previous_page_number }}">← Anterior</a>
-                {% endif %}
-
-                <span class="pag-info">Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}</span>
-
-                {% if page_obj.has_next %}
-                    <a class="btn-mini" href="?{{ querystring }}&page={{ page_obj.next_page_number }}">Siguiente →</a>
-                {% endif %}
-            </nav>
-        {% endif %}
     </div>
 
 {% endif %}
@@ -1348,11 +1351,17 @@ a.cel:hover { filter: brightness(.93); box-shadow: 0 0 0 1px currentColor; }
         if (b) b.setAttribute('aria-expanded', abierto ? 'true' : 'false');
     }
 
+    // Contraer todos los técnicos al cargar la página
     grupos.forEach(function (g) {
+        fijar(g, false);
+
         var b = g.querySelector('.tog');
-        if (b) b.addEventListener('click', function () {
-            fijar(g, g.classList.contains('colapsado'));
-        });
+
+        if (b) {
+            b.addEventListener('click', function () {
+                fijar(g, g.classList.contains('colapsado'));
+            });
+        }
     });
 
     var bE = document.getElementById('btnExpandir');

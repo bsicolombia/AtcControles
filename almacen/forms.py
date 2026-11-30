@@ -208,9 +208,14 @@ from .models import Producto, UnidadSerializada, RemisionIngreso  # <-- Asegúra
 class IngresoForm(EstiloMixin, forms.Form):
     # Campo para seleccionar o escribir la remisión
     numero_orden = forms.CharField(
-        label="Número de orden / Remisión",
-        max_length=30,
-        help_text="Seleccione o escriba el número de remisión. Si es nuevo, deberá adjuntar la foto."
+        label="Número de orden",
+        max_length=10,
+        required=False,
+        widget=forms.TextInput(attrs={
+            "inputmode": "numeric",
+            "pattern": "[0-9]*",
+            "autocomplete": "off",
+        }),
     )
     
     comprobante_imagen = forms.ImageField(
@@ -571,8 +576,6 @@ class AsignacionForm(EstiloMixin, forms.Form):
         return data
 
 class ActividadSelect(forms.Select):
-    """Expone a qué tipo de operación pertenece cada actividad."""
-
     def create_option(self, name, value, label, selected, index,
                       subindex=None, attrs=None):
         option = super().create_option(
@@ -581,6 +584,7 @@ class ActividadSelect(forms.Select):
         instancia = getattr(value, "instance", None)
         if instancia:
             option["attrs"]["data-tipo"] = str(instancia.tipo_id)
+            option["attrs"]["data-sin-material"] = "1" if instancia.sin_material else "0"
         return option
 class AnomaliaSelect(forms.Select):
     """Expone las reglas de aplicación de cada anomalía al JavaScript."""
@@ -636,8 +640,11 @@ class DatosOperacionForm(EstiloMixin, forms.Form):
 
     estado = forms.ChoiceField(
         label="Estado de la operación",
-        choices=_estados_orden,
-        initial=Operacion.Estado.EJECUTADA,
+        choices=[
+            ("", "Seleccione un estado"),
+            *_estados_orden(),
+        ],
+        required=True,
     )
 
     numero_orden = forms.CharField(
@@ -649,15 +656,21 @@ class DatosOperacionForm(EstiloMixin, forms.Form):
     numero_cuenta_contrato = forms.CharField(
         label="Número de cuenta contrato",
         max_length=10,
+        required=True,
         error_messages={
             "required": "Este campo es obligatorio."
         },
+        widget=forms.TextInput(attrs={
+            "inputmode": "numeric",
+            "pattern": "[0-9]*",
+            "autocomplete": "off",
+        }),
     )
 
     fecha_instalacion = forms.DateField(
         widget=DateInput(),
-        initial=timezone.localdate,
         label="Fecha de la operación",
+        required=True,
     )
 
     anomalia = forms.ModelChoiceField(
@@ -666,11 +679,10 @@ class DatosOperacionForm(EstiloMixin, forms.Form):
         empty_label="Seleccione una anomalía",
         required=True,
         error_messages={
-            "required": "Seleccione una anomalía."
+            "required": "Debe seleccionar una anomalía para continuar."
         },
         widget=AnomaliaSelect(),
     )
-
     archivo_soporte = forms.FileField(
         label="Soporte (PDF o imagen)",
         required=False,
@@ -729,24 +741,27 @@ class DatosOperacionForm(EstiloMixin, forms.Form):
         if not (self.operacion and self.operacion.archivo_soporte):
             self.fields["archivo_soporte"].widget.attrs["required"] = True
 
-        sin = self.fields["anomalia"].queryset.filter(
-            codigo=SIN_ANOMALIA
-        ).first()
-
-        if sin and not self.is_bound:
-            self.fields["anomalia"].initial = sin.pk
-
     def clean_numero_orden(self):
-        return (
-            self.cleaned_data["numero_orden"]
-            .strip()
-            .upper()
-        )
+        numero = (self.cleaned_data.get("numero_orden") or "").strip()
+
+        if numero and not numero.isdigit():
+            raise forms.ValidationError(
+                "El número de orden debe contener únicamente números."
+            )
+
+        return numero
 
     def clean_numero_cuenta_contrato(self):
-        return self.cleaned_data[
-            "numero_cuenta_contrato"
-        ].strip()
+        numero = (
+            self.cleaned_data.get("numero_cuenta_contrato") or ""
+        ).strip()
+
+        if not numero.isdigit():
+            raise forms.ValidationError(
+                "El número de cuenta contrato debe contener únicamente números."
+            )
+
+        return numero
 
     def clean(self):
         data = super().clean()
@@ -917,11 +932,6 @@ class InstalacionMasivaForm(DatosOperacionForm):
         help_text="Obligatorio en todas las órdenes.",
     )
 
-    pruebas_minimas = forms.BooleanField(
-        label="Pruebas mínimas (guardar sin material)",
-        required=False,
-        help_text="Márquelo solo si la orden se registra sin instalar material.",
-    )
 
     field_order = [
         "tipo_operacion",
@@ -933,14 +943,18 @@ class InstalacionMasivaForm(DatosOperacionForm):
         "fecha_instalacion",
         "anomalia",
         "archivo_soporte",
-        "pruebas_minimas",
         "observaciones",
     ]
 
     def __init__(self, *args, tecnico=None, **kwargs):
         self.tecnico = tecnico
-
         super().__init__(*args, **kwargs)
+
+    def clean(self):
+        data = super().clean()
+        actividad = data.get("actividad")
+        data["pruebas_minimas"] = bool(actividad and actividad.sin_material)
+        return data
 
 # ---------------------------------------------------------
 # IVT

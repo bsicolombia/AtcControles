@@ -15,18 +15,27 @@
     <div class="bub-nombre">Inconsistencias</div>
 
     <a class="bub-titulo" href="{{ url_inc }}?estado=PENDIENTE">
-      Tienes <strong>{{ burbuja_inc.total }}</strong>
-      inconsistencia{{ burbuja_inc.total|pluralize }}
-      pendiente{{ burbuja_inc.total|pluralize }}
+      {% if burbuja_inc.total %}
+        <strong>{{ burbuja_inc.total }}</strong>
+        inconsistencia{{ burbuja_inc.total|pluralize }}
+        pendiente{{ burbuja_inc.total|pluralize }}
+      {% else %}
+        <strong>✔ Todo al día</strong>
+      {% endif %}
     </a>
 
     <div class="bub-scroll">
       <ul>
         {% for t in burbuja_inc.tipos %}
-          <li>
+          <li class="{% if not t.n %}cero{% endif %}">
             <a href="{{ url_inc }}?estado=PENDIENTE&amp;tipo={{ t.tipo }}">
               <span>{{ t.etiqueta }}</span>
-              <b class="c-rojo">{{ t.n }}</b>
+
+              {% if t.n %}
+                <b class="c-rojo">{{ t.n }}</b>
+              {% else %}
+                <b class="c-ver">✔</b>
+              {% endif %}
             </a>
           </li>
         {% endfor %}
@@ -55,7 +64,12 @@
       <path d="M10.3 3.9L2.5 18a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3l-7.8-14.1a2 2 0 0 0-3.4 0z"/>
     </svg>
 
-    <span class="bub-badge">{{ burbuja_inc.total }}</span>
+    {% if burbuja_inc.total %}
+      <span class="bub-badge">{{ burbuja_inc.total }}</span>
+    {% else %}
+      <span class="bub-badge bub-badge-ok">✔</span>
+    {% endif %}
+
     <span class="bub-etq">INCONS.</span>
   </button>
 

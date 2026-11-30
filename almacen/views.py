@@ -1940,14 +1940,19 @@ class TecnicoAsignacionesView(RolRequeridoMixin, TemplateView):
         tipo, estado = d["tipo_operacion"], d["estado"]
         instala = tipo.instala(estado)
         pide_ivt = tipo.pide_ivt(estado)
-        pruebas_min = bool(d.get("pruebas_minimas"))   
+        actividad = d.get("actividad")
+        pruebas_min = bool(actividad and actividad.sin_material) 
 
         try:
             lineas = _leer_payload(request)
-            if instala and not lineas and not pruebas_min:     # <-- cambia
+            if pruebas_min and lineas:
+                raise services.ErrorInventario(
+                    f"La actividad «{actividad}» no admite material. "
+                    "Quite el material o cambie la actividad.")
+            if instala and not lineas and not pruebas_min:
                 raise services.ErrorInventario(
                     "Agregue al menos un material o serial para instalar, "
-                    "o marque «Pruebas mínimas».")
+                    "o elija una actividad sin material (J12 Pruebas básicas).")
             if not instala and lineas:
                 raise services.ErrorInventario(
                     "Este tipo de operación / estado no permite instalar material.")
@@ -1970,6 +1975,7 @@ class TecnicoAsignacionesView(RolRequeridoMixin, TemplateView):
                     numero_orden=numero,
                     cuenta_contrato=d["numero_cuenta_contrato"],
                     tipo=tipo, tecnico=self.tecnico, usuario=request.user,
+                    actividad=form.cleaned_data.get("actividad"),
                     fecha=d["fecha_instalacion"], estado=estado,
                     anomalia=d["anomalia"], observaciones=d["observaciones"],
                     archivo=d.get("archivo_soporte"),
@@ -2318,7 +2324,8 @@ def editar_instalacion(request, pk):
             tipo, estado = d["tipo_operacion"], d["estado"]
             instala = tipo.instala(estado)
             pide_ivt = tipo.pide_ivt(estado)
-            pruebas_min = bool(d.get("pruebas_minimas"))
+            actividad = d.get("actividad")
+            pruebas_min = bool(actividad and actividad.sin_material)
 
             # Capturar los valores originales ANTES de actualizar.
             antes = {
@@ -2342,6 +2349,7 @@ def editar_instalacion(request, pk):
                         numero_orden=d["numero_orden"],
                         cuenta_contrato=d["numero_cuenta_contrato"],
                         tipo=tipo,
+                        actividad=form.cleaned_data.get("actividad"),
                         estado=estado,
                         anomalia=d["anomalia"],
                         observaciones=d["observaciones"],

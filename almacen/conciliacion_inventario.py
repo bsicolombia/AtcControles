@@ -154,32 +154,13 @@ def _evaluar(f, categoria, productos, unidad, inst, sin_ods_ids):
             f"({unidad.producto.codigo_producto}), pero SAP la trae con el material {cod_prod}."
         )
 
-    # ---- status de SAP contra estado de CICB ----
+    # Cualquier estado en CICB es válido (disponible, asignado, instalado...).
+    # Solo se exige coincidencia de status para disponible/asignado.
     status = f["status_sap"]
-    if status:
-        en_alma = status in STATUS_ALMACEN
-        if unidad.estado in (E5.DISPONIBLE, E5.ASIGNADO) and not en_alma:
-            return T.STATUS_NO_COINCIDE, (
-                f"En CICB está «{unidad.get_estado_display()}» (en almacén o en manos del técnico), "
-                f"pero en SAP el status es {status}."
-            )
-        if unidad.estado == E5.INSTALADO and en_alma:
-            es_sin_ods = bool(
-                inst and inst.operacion_id
-                and inst.operacion.tipo_operacion_id in sin_ods_ids
-            )
-            if not es_sin_ods:
-                return T.STATUS_NO_COINCIDE, (
-                    f"Instalado en CICB, pero SAP todavía lo tiene en almacén ({status}): "
-                    "falta reportar la instalación en SAP."
-                )
-
-    # ---- orden de SAP contra orden de CICB ----
-    if (unidad.estado == E5.INSTALADO and inst and inst.operacion_id and f["orden_sap"]
-            and _orden_norm(f["orden_sap"]) != _orden_norm(inst.operacion.numero_orden)):
-        return T.ORDEN_NO_COINCIDE, (
-            f"SAP tiene la orden {f['orden_sap']} y CICB lo instaló en la orden "
-            f"{inst.operacion.numero_orden}."
+    if status and unidad.estado in (E5.DISPONIBLE, E5.ASIGNADO) and status not in STATUS_ALMACEN:
+        return T.STATUS_NO_COINCIDE, (
+            f"En CICB está «{unidad.get_estado_display()}» (en almacén o en manos del técnico), "
+            f"pero en SAP el status es {status}."
         )
 
     return None, ""

@@ -51,11 +51,10 @@ def inconsistencias_burbuja(request):
     if not user or not user.is_authenticated:
         return {}
 
-    # Solo quien puede abrir la lista de inconsistencias ve la burbuja.
     if not _puede_ver(user):
         return {}
 
-    # Si ya está en la lista de inconsistencias no hace falta la burbuja.
+    # Evitar mostrarla dentro de la propia pantalla de inconsistencias
     match = getattr(request, "resolver_match", None)
     if match and match.url_name == "inconsistencias":
         return {}
@@ -78,17 +77,16 @@ def inconsistencias_burbuja(request):
     ]
 
     total = sum(t["n"] for t in tipos)
-    if not total:
-        return {}
 
     return {
         "burbuja_inc": {
             "total": total,
             "tipos": tipos[:6],
             "otros": max(len(tipos) - 6, 0),
+            "hay_datos": True,
+            "correcto": total == 0,
         }
     }
-
 
 # ------------------------------------------------------------------
 # 2) Instalación: CICB vs SAP

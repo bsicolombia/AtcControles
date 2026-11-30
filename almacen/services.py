@@ -666,7 +666,8 @@ def _sumar_observacion(actual, nueva):
 
 @transaction.atomic
 def actualizar_operacion(*, operacion, numero_orden, cuenta_contrato, tipo,
-                         estado, anomalia, observaciones, fecha, archivo=None):
+                         estado, anomalia, observaciones, fecha, archivo=None,
+                         actividad=None):        
     """Edita todos los datos de la orden. Las observaciones se reemplazan."""
     op = Operacion.objects.select_for_update().get(pk=operacion.pk)
 
@@ -681,6 +682,7 @@ def actualizar_operacion(*, operacion, numero_orden, cuenta_contrato, tipo,
     op.numero_orden = numero
     op.numero_cuenta_contrato = (cuenta_contrato or "").strip()
     op.tipo_operacion = tipo
+    op.actividad = actividad 
     op.estado = estado
     op.anomalia = anomalia
     op.observaciones = (observaciones or "").strip()
@@ -693,7 +695,7 @@ def actualizar_operacion(*, operacion, numero_orden, cuenta_contrato, tipo,
 @transaction.atomic
 def obtener_o_crear_operacion(*, numero_orden, cuenta_contrato, tipo,
                               tecnico, usuario, fecha, estado, anomalia,
-                              observaciones, archivo=None):
+                              observaciones, archivo=None, actividad=None):
     numero_orden = numero_orden.strip().upper()
     cuenta = cuenta_contrato.strip()
     ejecutada = estado in Operacion.ESTADOS_QUE_INSTALAN
@@ -705,6 +707,7 @@ def obtener_o_crear_operacion(*, numero_orden, cuenta_contrato, tipo,
             defaults=dict(
                 numero_cuenta_contrato=cuenta,
                 tipo_operacion=tipo,
+                actividad=actividad,
                 tecnico=tecnico,
                 estado=estado,
                 anomalia=anomalia,
@@ -765,6 +768,7 @@ def obtener_o_crear_operacion(*, numero_orden, cuenta_contrato, tipo,
         op.estado = estado
         op.fecha_ejecucion = fecha if ejecutada else None
 
+    op.actividad = actividad
     op.anomalia = anomalia
     op.observaciones = _sumar_observacion(op.observaciones, observaciones)
     if archivo:
@@ -1376,6 +1380,17 @@ def sincronizar_materiales_operacion(*, operacion, payload, usuario):
     """
     # Bloquea la orden durante toda la sincronizacion
     operacion = Operacion.objects.select_for_update().get(pk=operacion.pk)
+
+    if operacion.es_sin_material:
+        envia_material = any(
+            (i.get("seriales") or int(i.get("cantidad") or 0) > 0)
+            for i in (payload or [])
+        )
+        if envia_material:
+            raise ErrorInventario(
+                f"La actividad «{operacion.actividad}» no admite material. "
+                "Quite el material o cambie la actividad."
+            )
 
     tecnico = operacion.tecnico
     if not tecnico:

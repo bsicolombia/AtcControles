@@ -161,6 +161,11 @@ def contexto_tipos():
         },
         "estados_ejecutados": sorted(e.value for e in Operacion.ESTADOS_EJECUTADOS),
         "estados_ivt": sorted(e.value for e in Operacion.ESTADOS_QUE_REQUIEREN_IVT),
+        "actividades_sin_material": list(          # <-- NUEVA
+            ActividadMtto.objects
+            .filter(sin_material=True, activa=True)
+            .values_list("pk", flat=True)
+        ),
     }
 # ---------------------------------------------------------------------
 # OPCIONAL · fase 2: "Act Mtto" y "Producto o servicio" de la tabla de SAP
@@ -169,8 +174,13 @@ class ActividadMtto(models.Model):
     tipo = models.ForeignKey(
         TipoOperacion, on_delete=models.CASCADE, related_name="actividades"
     )
-    codigo = models.CharField("Act Mtto", max_length=5)          # F10, J10, J20...
+    codigo = models.CharField("Act Mtto", max_length=5)
     descripcion = models.CharField("Producto o servicio", max_length=150)
+    sin_material = models.BooleanField(
+        "Se guarda sin material", default=False,
+        help_text="Si se elige esta actividad la orden no lleva material "
+                  "(ej. J12 Pruebas básicas).",
+    )
     activa = models.BooleanField(default=True)
 
     class Meta:
@@ -324,6 +334,10 @@ class Operacion(models.Model):
     def es_sin_ods(self):
         p = (self.tipo_operacion.prefijo_sin_ods or "")
         return bool(p) and self.numero_orden.startswith(p) and self.numero_orden[len(p):].isdigit()
+
+    @property
+    def es_sin_material(self):
+        return bool(self.actividad_id and self.actividad.sin_material)
 
     def clean(self):
         super().clean()

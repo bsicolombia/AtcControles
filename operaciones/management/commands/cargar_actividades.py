@@ -14,6 +14,7 @@ DATOS = {
     ("ZRCM", "WM-Reparación centro de medición"): [
         ("F10", "Garantia por reparacion centro medicion"),
         ("F10", "Garantia por sustitucion medidor"),
+
     ],
     ("ZSCO", "WM-Reparación CM / Sustit MED"): [
         ("J10", "Reparacion centro medicion SAC"),
@@ -21,6 +22,7 @@ DATOS = {
         ("J10", "Reparacion/ Polietileno a la vista"),
         ("J10", "Reparacion centro medicion RPO"),
         ("J10", "Reparacion centro medicion Sx Rx"),
+        ("J12", "Pruebas basicas"),
         ("J20", "Sustitucion medidor por revision RPO"),
         ("J30", "Aumento de capacidad SAC"),
         ("J30", "Sustitucion medidor por robo"),
@@ -49,7 +51,7 @@ DATOS = {
         ("K80", "Reconexion visita ajuste de presion GYF"),
     ],
 }
-
+SIN_MATERIAL = {("J12", "Pruebas basicas")}
 
 class Command(BaseCommand):
     help = "Carga las actividades de mantenimiento (Act Mtto) de SAP por tipo de operación."
@@ -70,10 +72,14 @@ class Command(BaseCommand):
 
             nuevas = 0
             for codigo, descripcion in actividades:
-                _, creada = ActividadMtto.objects.get_or_create(
+                act, creada = ActividadMtto.objects.get_or_create(
                     tipo=tipo, codigo=codigo, descripcion=descripcion,
                     defaults={"activa": True},
                 )
+                marca = (codigo, descripcion) in SIN_MATERIAL
+                if act.sin_material != marca:
+                    act.sin_material = marca
+                    act.save(update_fields=["sin_material"])
                 nuevas += creada
 
             self.stdout.write(self.style.SUCCESS(

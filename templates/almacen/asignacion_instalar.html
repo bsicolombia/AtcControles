@@ -1,3 +1,4 @@
+django
 {% extends "base.html" %}
 {% load static %}
 
@@ -30,7 +31,9 @@
   .ent .btn.sec { background:#fff; color:var(--ac); border:1px solid var(--ac); text-decoration:none; display:inline-block; }
   .ent .btn:disabled { opacity:.45; cursor:not-allowed; }
   .ent .msg { margin-top:6px; font-weight:600; min-height:18px; }
-  .ent .msg.ok { color:var(--ok); } .ent .msg.err { color:var(--err); } .ent .msg.warn { color:var(--warn); }
+  .ent .msg.ok { color:var(--ok); }
+  .ent .msg.err { color:var(--err); }
+  .ent .msg.warn { color:var(--warn); }
   .ent .scroll { max-height:220px; overflow:auto; }
   .ent table { border-collapse:collapse; width:100%; }
   .ent th, .ent td { border:1px solid var(--line); padding:4px 7px; text-align:left; vertical-align:top; }
@@ -71,30 +74,33 @@
   .ent .campo-ivt label { color:#1f3a5f; }
 
   /* ---------- DESPLEGABLE DE SERIALES ---------- */
-.ent .serial-wrap { position:relative; flex:1; min-width:0; }
-.ent .sug {
-  position:absolute; top:calc(100% + 2px); left:0; right:0; z-index:1000;
-  background:#fff; border:1px solid var(--line); border-radius:7px;
-  box-shadow:0 6px 14px rgba(0,0,0,.15);
-  max-height:220px; overflow-y:auto;
-}
-.ent .sug.hidden { display:none !important; }
-.ent .sug-tit {
-  padding:6px 10px; font-size:11px; color:#64748b;
-  background:#f6f8fb; border-bottom:1px solid var(--line);
-  position:sticky; top:0;
-}
-.ent .sug-item {
-  display:flex; justify-content:space-between; gap:10px;
-  padding:7px 10px; cursor:pointer; font-size:13px;
-  border-bottom:1px solid #eee;
-}
-.ent .sug-item:last-child { border-bottom:0; }
-.ent .sug-item:hover, .ent .sug-item.activo { background:#e7f4ec; }
-.ent .sug-item b { color:var(--ac); }
-.ent .sug-item small { color:#64748b; text-align:right; }
-.ent .sug-no { padding:9px 10px; font-size:12px; color:#b54708; font-weight:600; }
-  @media(max-width:900px){ .ent .main { grid-template-columns:1fr; } }
+  .ent .serial-wrap { position:relative; flex:1; min-width:0; }
+  .ent .sug {
+    position:absolute; top:calc(100% + 2px); left:0; right:0; z-index:1000;
+    background:#fff; border:1px solid var(--line); border-radius:7px;
+    box-shadow:0 6px 14px rgba(0,0,0,.15);
+    max-height:220px; overflow-y:auto;
+  }
+  .ent .sug.hidden { display:none !important; }
+  .ent .sug-tit {
+    padding:6px 10px; font-size:11px; color:#64748b;
+    background:#f6f8fb; border-bottom:1px solid var(--line);
+    position:sticky; top:0;
+  }
+  .ent .sug-item {
+    display:flex; justify-content:space-between; gap:10px;
+    padding:7px 10px; cursor:pointer; font-size:13px;
+    border-bottom:1px solid #eee;
+  }
+  .ent .sug-item:last-child { border-bottom:0; }
+  .ent .sug-item:hover, .ent .sug-item.activo { background:#e7f4ec; }
+  .ent .sug-item b { color:var(--ac); }
+  .ent .sug-item small { color:#64748b; text-align:right; }
+  .ent .sug-no { padding:9px 10px; font-size:12px; color:#b54708; font-weight:600; }
+
+  @media(max-width:900px) {
+    .ent .main { grid-template-columns:1fr; }
+  }
 </style>
 {% endblock %}
 
@@ -135,25 +141,33 @@
   {{ payload_previo|json_script:"payload-previo" }}
 
   <form method="post" id="form-instalar" enctype="multipart/form-data" autocomplete="off">
-  {% csrf_token %}
-  {% if form_token %}<input type="hidden" name="form_token" value="{{ form_token }}">{% endif %}
-  <input type="hidden" name="payload" id="payload">
-  <input type="hidden" name="payload_ui" id="payload-ui">
+    {% csrf_token %}
+    {% if form_token %}
+      <input type="hidden" name="form_token" value="{{ form_token }}">
+    {% endif %}
+    <input type="hidden" name="payload" id="payload">
+    <input type="hidden" name="payload_ui" id="payload-ui">
 
     <!-- Datos de la operación -->
     <div class="card top">
-      {% for campo in form %}{% if campo.name != "observaciones" and campo.name != "numero_ivt" %}
-        <div class="{% if campo.errors %}campo-error{% endif %}">
-          {{ campo.label_tag }}{{ campo }}
-          {% for error in campo.errors %}<div class="msg err">⚠ {{ error }}</div>{% endfor %}
-        </div>
-      {% endif %}{% endfor %}
+      {% for campo in form %}
+        {% if campo.name != "observaciones" and campo.name != "numero_ivt" %}
+          <div class="{% if campo.errors %}campo-error{% endif %}">
+            {{ campo.label_tag }}{{ campo }}
+            {% for error in campo.errors %}
+              <div class="msg err">⚠ {{ error }}</div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endfor %}
 
       {% if form.numero_ivt %}
         <div class="campo-ivt {% if form.numero_ivt.errors %}campo-error{% endif %}">
           <label for="{{ form.numero_ivt.id_for_label }}">N.º de IVT *</label>
           {{ form.numero_ivt }}
-          {% for error in form.numero_ivt.errors %}<div class="msg err">⚠ {{ error }}</div>{% endfor %}
+          {% for error in form.numero_ivt.errors %}
+            <div class="msg err">⚠ {{ error }}</div>
+          {% endfor %}
         </div>
       {% endif %}
     </div>
@@ -161,7 +175,9 @@
     <div class="card {% if form.observaciones.errors %}campo-error{% endif %}">
       <label for="{{ form.observaciones.id_for_label }}">Observaciones *</label>
       {{ form.observaciones }}
-      {% for error in form.observaciones.errors %}<div class="msg err">⚠ {{ error }}</div>{% endfor %}
+      {% for error in form.observaciones.errors %}
+        <div class="msg err">⚠ {{ error }}</div>
+      {% endfor %}
     </div>
 
     <!-- Materiales -->
@@ -177,7 +193,9 @@
             <select id="sel-producto">
               <option value="">Seleccione material…</option>
               {% for p in pend_cantidad %}
-                <option value="{{ p.id }}">{{ p.nombre }}{% if p.pendiente %} · asignado: {{ p.pendiente }}{% else %} · sin asignar{% endif %}</option>
+                <option value="{{ p.id }}">
+                  {{ p.nombre }}{% if p.pendiente %} · asignado: {{ p.pendiente }}{% else %} · sin asignar{% endif %}
+                </option>
               {% endfor %}
             </select>
             <div class="msg" id="stock"></div>
@@ -211,27 +229,36 @@
 
             <label for="in-serial">Serial o código</label>
             <div class="row">
-                <div class="serial-wrap">
-                    <input type="text" id="in-serial" autocomplete="off"
-                        placeholder="Escriba o escanee y elija de la lista">
-                    <div id="sug-serial" class="sug hidden"></div>
-                </div>
-                <button type="button" class="btn" id="btn-add-serial">Validar</button>
+              <div class="serial-wrap">
+                <input type="text" id="in-serial" autocomplete="off"
+                  placeholder="Escriba o escanee y elija de la lista">
+                <div id="sug-serial" class="sug hidden"></div>
+              </div>
+              <button type="button" class="btn" id="btn-add-serial">Validar</button>
             </div>
 
-          <div class="msg" id="msg"></div>
-          <div class="pend sep" id="resumen-pend"></div>
-        </div>
+            <div class="msg" id="msg"></div>
+            <div class="pend sep" id="resumen-pend"></div>
+          </div>
         </div>
 
         <div class="card">
           <label>Materiales de esta operación</label>
           <div class="scroll">
             <table>
-              <thead><tr><th>Material</th><th>Detalle / serial</th><th class="n">Cant.</th><th></th></tr></thead>
+              <thead>
+                <tr>
+                  <th>Material</th>
+                  <th>Detalle / serial</th>
+                  <th class="n">Cant.</th>
+                  <th></th>
+                </tr>
+              </thead>
               <tbody id="lineas"></tbody>
             </table>
-            <div id="vacio" style="padding:14px;color:#777;text-align:center">Aún no agrega materiales.</div>
+            <div id="vacio" style="padding:14px;color:#777;text-align:center">
+              Aún no agrega materiales.
+            </div>
           </div>
         </div>
       </div>
@@ -240,10 +267,12 @@
     <!-- Informe en vivo -->
     <div class="card informe" id="card-informe">
       <label>Informe de la operación</label>
-      <div class="scroll"><table id="informe"></table></div>
+      <div class="scroll">
+        <table id="informe"></table>
+      </div>
     </div>
 
-     <div class="foot">
+    <div class="foot">
       <a href="{{ cancelar_url }}" class="btn sec">Cancelar</a>
       <span>
         <span id="n-inc"></span>
@@ -255,14 +284,20 @@
   </form>
 </div>
 {% endblock %}
+
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js"></script>
+
+{{ actividades_sin_material|json_script:"act-sin-material" }}
 {{ modo_edicion|json_script:"modo-edicion" }}
+
 <script>
 (function () {
     "use strict";
 
-    var $ = function (id) { return document.getElementById(id); };
+    var $ = function (id) {
+        return document.getElementById(id);
+    };
 
     /* ================= CONFIGURACIÓN ================= */
 
@@ -274,7 +309,9 @@
 
     function leerJSON(id, valorPorDefecto) {
         var elemento = $(id);
+
         if (!elemento) return valorPorDefecto;
+
         try {
             var r = JSON.parse(elemento.textContent || "");
             return r === null ? valorPorDefecto : r;
@@ -302,7 +339,9 @@
                 producto_id: l.producto,
                 cantidad: l.serializado ? l.unidades.length : l.cantidad,
                 seriales: l.serializado
-                    ? l.unidades.map(function (u) { return u.serial; })
+                    ? l.unidades.map(function (u) {
+                        return u.serial;
+                    })
                     : [],
                 observaciones: ""
             };
@@ -318,9 +357,13 @@
     /* ================= PRODUCTOS ================= */
 
     var mapa = {};
-    pend.forEach(function (p) { mapa[String(p.id)] = p; });
+
+    pend.forEach(function (p) {
+        mapa[String(p.id)] = p;
+    });
 
     var tsProd = null;
+
     if ($("sel-producto") && typeof TomSelect !== "undefined") {
         tsProd = new TomSelect($("sel-producto"), {
             placeholder: "Buscar material…",
@@ -334,14 +377,17 @@
 
     function msg(txt, nivel) {
         var m = $("msg");
+
         if (!m) return;
+
         m.textContent = txt || "";
         m.className = "msg " + (txt ? (nivel || "err") : "");
     }
 
     function enLinea(pid, ser) {
         return lineas.find(function (l) {
-            return String(l.producto) === String(pid) && !!l.serializado === !!ser;
+            return String(l.producto) === String(pid) &&
+                   !!l.serializado === !!ser;
         });
     }
 
@@ -360,7 +406,9 @@
         return Math.max(l.cantidad - pendDe(l.producto), 0);
     }
 
-    function instalaU(u) { return !u.tipo || !!u.instala; }
+    function instalaU(u) {
+        return !u.tipo || !!u.instala;
+    }
 
     function cantLinea(l) {
         return l.serializado ? l.unidades.length : l.cantidad;
@@ -374,11 +422,14 @@
     }
 
     function totalInstala() {
-        return lineas.reduce(function (a, l) { return a + cantInstala(l); }, 0);
+        return lineas.reduce(function (a, l) {
+            return a + cantInstala(l);
+        }, 0);
     }
 
     function serialUsado(txt) {
         txt = String(txt).trim().toLowerCase();
+
         return lineas.some(function (l) {
             return l.serializado && l.unidades.some(function (u) {
                 return String(u.serial || "").trim().toLowerCase() === txt;
@@ -388,9 +439,12 @@
 
     function idUsado(id) {
         if (id === null || id === undefined || id === "") return false;
+
         return lineas.some(function (l) {
             return l.serializado && l.unidades.some(function (u) {
-                return u.id !== null && u.id !== undefined && String(u.id) === String(id);
+                return u.id !== null &&
+                       u.id !== undefined &&
+                       String(u.id) === String(id);
             });
         });
     }
@@ -399,7 +453,9 @@
         return lineas.reduce(function (a, l) {
             return a + (
                 l.serializado
-                    ? l.unidades.filter(function (u) { return !!u.tipo; }).length
+                    ? l.unidades.filter(function (u) {
+                        return !!u.tipo;
+                    }).length
                     : exceso(l)
             );
         }, 0);
@@ -411,7 +467,9 @@
     // Panel "Pendiente por instalar"
     function resumen() {
         var box = $("resumen-pend");
+
         if (!box) return;
+
         box.innerHTML = "";
 
         var conPend = pend.filter(function (p) {
@@ -430,8 +488,11 @@
         conPend.forEach(function (p) {
             var s = document.createElement("span");
             var d = Math.max(disponible(p.id), 0);
+
             s.textContent = p.nombre + ": " + d;
+
             if (!d) s.className = "cero";
+
             box.appendChild(s);
         });
     }
@@ -440,41 +501,64 @@
 
     var CFG = leerJSON("config-tipos", {});
     var EJEC = leerJSON("estados-ejecutados", []);
+
     if (!Array.isArray(EJEC)) EJEC = [];
 
     var tipoSel = $("id_tipo_operacion");
     var estadoSel = $("id_estado");
     var anomaliaSel = $("id_anomalia");
     var campoOrden = $("id_numero_orden");
-    var campoIvtBox = $("id_numero_ivt") ? $("id_numero_ivt").closest(".campo-ivt") : null;
+    var campoIvtBox = $("id_numero_ivt")
+        ? $("id_numero_ivt").closest(".campo-ivt")
+        : null;
 
-    function cfgTipo() { return (tipoSel && CFG[tipoSel.value]) || null; }
+    function cfgTipo() {
+        return (tipoSel && CFG[tipoSel.value]) || null;
+    }
+
+    // Actividades que no requieren materiales
+    var ACT_SIN_MAT = (leerJSON("act-sin-material", []) || []).map(String);
 
     function pruebasMinimas() {
-        var c = $("id_pruebas_minimas");
-        return !!c && c.checked;
+        var a = $("id_actividad");
+        return !!a && ACT_SIN_MAT.indexOf(String(a.value)) !== -1;
     }
 
     function instalaAhora() {
         var c = cfgTipo();
-        return !!c && c.instala && !!estadoSel && instalan.indexOf(estadoSel.value) !== -1;
+
+        return !!c &&
+               c.instala &&
+               !!estadoSel &&
+               instalan.indexOf(estadoSel.value) !== -1;
     }
 
     // El IVT es obligatorio siempre
-    function pideIvtAhora() { return true; }
+    function pideIvtAhora() {
+        return true;
+    }
 
     function ajustarEstados() {
         var c = cfgTipo();
+
         if (!c || !estadoSel) return;
+
         var actual = estadoSel.value;
+
         estadoSel.innerHTML = "";
+
         c.estados.forEach(function (par) {
             var o = document.createElement("option");
+
             o.value = par[0];
             o.textContent = par[1];
+
             estadoSel.appendChild(o);
         });
-        if (c.estados.some(function (p) { return p[0] === actual; })) {
+
+        if (c.estados.some(function (p) {
+            return p[0] === actual;
+        })) {
             estadoSel.value = actual;
         }
     }
@@ -485,6 +569,7 @@
 
     if (actividadSel) {
         actividadInicial = actividadSel.value;
+
         Array.from(actividadSel.options).forEach(function (op) {
             if (op.value) {
                 todasActividades.push({
@@ -502,6 +587,7 @@
         var c = cfgTipo();
         var tipo = String(c ? c.act_tipo : tipoSel.value);
         var actual = actividadSel.value || actividadInicial;
+
         actividadInicial = "";
 
         actividadSel.innerHTML = "";
@@ -509,16 +595,22 @@
         var vacia = document.createElement("option");
         vacia.value = "";
         vacia.textContent = "Seleccione una actividad";
+
         actividadSel.appendChild(vacia);
 
         var hay = 0;
+
         todasActividades.forEach(function (a) {
             if (a.tipo !== tipo) return;
+
             var o = document.createElement("option");
+
             o.value = a.value;
             o.textContent = a.text;
             o.setAttribute("data-tipo", a.tipo);
+
             if (a.value === actual) o.selected = true;
+
             actividadSel.appendChild(o);
             hay++;
         });
@@ -537,40 +629,74 @@
         var valida = false;
 
         Array.from(anomaliaSel.options).forEach(function (op) {
-            if (!op.value) { op.hidden = false; op.disabled = false; return; }
-            var aplica = ejecutada ? op.dataset.ejecutada === "1"
-                       : noEjecutada ? op.dataset.noEjecutada === "1" : false;
+            if (!op.value) {
+                op.hidden = false;
+                op.disabled = false;
+                return;
+            }
+
+            var aplica = ejecutada
+                ? op.dataset.ejecutada === "1"
+                : noEjecutada
+                    ? op.dataset.noEjecutada === "1"
+                    : false;
+
             op.hidden = !aplica;
             op.disabled = !aplica;
+
             if (op.value === actual && aplica) valida = true;
         });
 
         if (!valida) anomaliaSel.value = "";
     }
 
+    // Mostrar u ocultar materiales según tipo, estado y actividad
     function evaluarEstado() {
-        var mostrar = instalaAhora() || lineas.length > 0;
-        if ($("bloque-materiales")) $("bloque-materiales").style.display = mostrar ? "" : "none";
-        if ($("card-informe")) $("card-informe").style.display = mostrar ? "" : "none";
-        if (campoIvtBox) campoIvtBox.style.display = pideIvtAhora() ? "" : "none";
+        var mostrar = (instalaAhora() || lineas.length > 0) &&
+                      !pruebasMinimas();
+
+        if ($("bloque-materiales")) {
+            $("bloque-materiales").style.display = mostrar ? "" : "none";
+        }
+
+        if ($("card-informe")) {
+            $("card-informe").style.display = mostrar ? "" : "none";
+        }
+
+        if (campoIvtBox) {
+            campoIvtBox.style.display = pideIvtAhora() ? "" : "none";
+        }
     }
 
     // Tipos "sin ODS": el número de orden puede ir vacío
     function ajustarOrden() {
         if (!campoOrden || modoEdicion) return;
+
         var c = cfgTipo();
         var sin = !!(c && c.sin_ods);
+
         campoOrden.required = !sin;
-        campoOrden.placeholder = sin ? "Vacío = se genera " + c.sin_ods + "0001…" : "";
+        campoOrden.placeholder = sin
+            ? "Vacío = se genera " + c.sin_ods + "0001…"
+            : "";
     }
 
-    // Si el tipo/estado no instala material, se vacía la lista
+    // Si el tipo, estado o actividad no requiere material, se vacía la lista
     function limpiarSiNoInstala() {
-        if (!instalaAhora() && lineas.length) {
+        var sinMat = pruebasMinimas();
+
+        if ((!instalaAhora() || sinMat) && lineas.length) {
             lineas.length = 0;
+
             render();
             pintarStock();
-            msg("Este tipo de operación / estado no instala material: se vació la lista.", "warn");
+
+            msg(
+                sinMat
+                    ? "Esta actividad no lleva material: se vació la lista."
+                    : "Este tipo de operación / estado no instala material: se vació la lista.",
+                "warn"
+            );
         }
     }
 
@@ -583,12 +709,25 @@
         ajustarOrden();
     }
 
-    if (tipoSel) tipoSel.addEventListener("change", refrescarTodo);
-    if (estadoSel) estadoSel.addEventListener("change", function () {
-        filtrarAnomalias();
-        limpiarSiNoInstala();
-        evaluarEstado();
-    });
+    if (tipoSel) {
+        tipoSel.addEventListener("change", refrescarTodo);
+    }
+
+    if (estadoSel) {
+        estadoSel.addEventListener("change", function () {
+            filtrarAnomalias();
+            limpiarSiNoInstala();
+            evaluarEstado();
+        });
+    }
+
+    // Actualizar materiales al cambiar la actividad seleccionada
+    if (actividadSel) {
+        actividadSel.addEventListener("change", function () {
+            limpiarSiNoInstala();
+            evaluarEstado();
+        });
+    }
 
     /* ================= MATERIALES POR CANTIDAD ================= */
 
@@ -634,8 +773,9 @@
 
             if (!isNaN(n) && n > d) {
                 $("stock").textContent =
-                    "⚠ Solo tiene " + d + " asignado(s); " + (n - d) +
-                    " quedará(n) como inconsistencia.";
+                    "⚠ Solo tiene " + d + " asignado(s); " +
+                    (n - d) + " quedará(n) como inconsistencia.";
+
                 $("stock").className = "msg warn";
             } else {
                 pintarStock();
@@ -644,12 +784,16 @@
     }
 
     function agregarCantidad() {
-        if (!tsProd) return msg("No se pudo cargar el selector de materiales.");
+        if (!tsProd) {
+            return msg("No se pudo cargar el selector de materiales.");
+        }
 
         var pid = tsProd.getValue();
+
         if (!pid) return msg("Seleccione un material.");
 
         var n = parseInt($("in-cantidad").value, 10);
+
         if (!n || n <= 0) return msg("Cantidad inválida.");
 
         var d = Math.max(disponible(pid), 0);
@@ -668,6 +812,7 @@
                 cantidad: 0,
                 unidades: []
             };
+
             lineas.push(l);
         }
 
@@ -689,7 +834,9 @@
         pintarStock();
     }
 
-    if ($("btn-add-cant")) $("btn-add-cant").addEventListener("click", agregarCantidad);
+    if ($("btn-add-cant")) {
+        $("btn-add-cant").addEventListener("click", agregarCantidad);
+    }
 
     if ($("in-cantidad")) {
         $("in-cantidad").addEventListener("keydown", function (e) {
@@ -703,18 +850,26 @@
     /* ================= MATERIALES SERIALIZADOS ================= */
 
     function ocultarCajaProd() {
-        if ($("caja-prod")) $("caja-prod").classList.add("hidden");
-        if ($("sel-prod-serial")) $("sel-prod-serial").value = "";
+        if ($("caja-prod")) {
+            $("caja-prod").classList.add("hidden");
+        }
+
+        if ($("sel-prod-serial")) {
+            $("sel-prod-serial").value = "";
+        }
+
         serialPendiente = "";
     }
 
     function obtenerReglaCategoria(pid) {
         var selector = $("sel-prod-serial");
+
         if (!selector) return null;
 
         var opcion = Array.from(selector.options).find(function (op) {
             return String(op.value) === String(pid);
         });
+
         if (!opcion) return null;
 
         var categoriaId = opcion.getAttribute("data-categoria-id");
@@ -724,7 +879,11 @@
         if (!categoriaId || !categoriaNombre) return null;
         if (isNaN(maximo)) maximo = 1;
 
-        return { id: String(categoriaId), nombre: categoriaNombre, maximo: maximo };
+        return {
+            id: String(categoriaId),
+            nombre: categoriaNombre,
+            maximo: maximo
+        };
     }
 
     function validarMaximoCategoria(pid) {
@@ -742,9 +901,11 @@
 
         for (var i = 0; i < lineas.length; i++) {
             var l = lineas[i];
+
             if (!l.serializado) continue;
 
             var otraRegla = obtenerReglaCategoria(l.producto);
+
             if (!otraRegla) continue;
 
             if (String(otraRegla.id) === String(regla.id)) {
@@ -756,8 +917,10 @@
             return {
                 valido: false,
                 mensaje:
-                    "✗ Categoría '" + regla.nombre + "': ya tiene " + cantidadActual +
-                    " material(es) agregado(s) en esta ODS. El máximo permitido es " + maximo + "."
+                    "✗ Categoría '" + regla.nombre +
+                    "': ya tiene " + cantidadActual +
+                    " material(es) agregado(s) en esta ODS. El máximo permitido es " +
+                    maximo + "."
             };
         }
 
@@ -783,6 +946,7 @@
                 cantidad: 0,
                 unidades: []
             };
+
             lineas.push(l);
         }
 
@@ -803,30 +967,42 @@
 
     function cerrarSug() {
         var box = $("sug-serial");
+
         if (!box) return;
+
         box.innerHTML = "";
         box.classList.add("hidden");
+
         sugLista = [];
         sugIdx = -1;
     }
 
     function marcarSug() {
         var items = $("sug-serial").querySelectorAll(".sug-item");
+
         items.forEach(function (el, i) {
             el.classList.toggle("activo", i === sugIdx);
-            if (i === sugIdx) el.scrollIntoView({ block: "nearest" });
+
+            if (i === sugIdx) {
+                el.scrollIntoView({ block: "nearest" });
+            }
         });
     }
 
     function elegirSug(s) {
-        if (agregarUnidad(s.producto, s.nombre, { id: s.id, serial: s.serial })) {
+        if (agregarUnidad(s.producto, s.nombre, {
+            id: s.id,
+            serial: s.serial
+        })) {
             msg("✓ " + s.serial + " · " + s.nombre + " — lo tiene asignado.", "ok");
         }
+
         cerrarSug();
     }
 
     function sugerir() {
         var box = $("sug-serial");
+
         if (!box) return;
 
         box.innerHTML = "";
@@ -834,10 +1010,15 @@
         sugIdx = -1;
 
         var txt = $("in-serial").value.trim().toLowerCase();
-        if (!txt) { box.classList.add("hidden"); return; }
+
+        if (!txt) {
+            box.classList.add("hidden");
+            return;
+        }
 
         sugLista = seriales.filter(function (s) {
             if (idUsado(s.id)) return false;
+
             return String(s.serial || "").toLowerCase().indexOf(txt) !== -1 ||
                    String(s.codigo || "").toLowerCase().indexOf(txt) !== -1;
         });
@@ -845,6 +1026,7 @@
         sugLista.sort(function (a, b) {
             var pa = String(a.serial || "").toLowerCase().indexOf(txt) === 0 ? 0 : 1;
             var pb = String(b.serial || "").toLowerCase().indexOf(txt) === 0 ? 0 : 1;
+
             return pa - pb;
         });
 
@@ -852,20 +1034,26 @@
 
         if (!sugLista.length) {
             var no = document.createElement("div");
+
             no.className = "sug-no";
-            no.textContent = "Ningún serial asignado a este técnico coincide. " +
-                             "Si pulsa Enter/Validar, se consultará y podría quedar como inconsistencia.";
+            no.textContent =
+                "Ningún serial asignado a este técnico coincide. " +
+                "Si pulsa Enter/Validar, se consultará y podría quedar como inconsistencia.";
+
             box.appendChild(no);
             return;
         }
 
         var t = document.createElement("div");
+
         t.className = "sug-tit";
         t.textContent = sugLista.length + " asignado(s) al técnico — elija uno:";
+
         box.appendChild(t);
 
         sugLista.slice(0, 30).forEach(function (s) {
             var it = document.createElement("div");
+
             it.className = "sug-item";
 
             var b = document.createElement("b");
@@ -880,13 +1068,18 @@
                 ev.preventDefault();
                 elegirSug(s);
             });
+
             box.appendChild(it);
         });
 
         if (sugLista.length > 30) {
             var mas = document.createElement("div");
+
             mas.className = "sug-tit";
-            mas.textContent = "Hay " + (sugLista.length - 30) + " más. Siga escribiendo para filtrar.";
+            mas.textContent =
+                "Hay " + (sugLista.length - 30) +
+                " más. Siga escribiendo para filtrar.";
+
             box.appendChild(mas);
         }
     }
@@ -897,6 +1090,7 @@
         if (!txt) return msg("Escriba o escanee un serial.");
 
         var low = txt.toLowerCase();
+
         cerrarSug();
 
         if (serialUsado(low)) {
@@ -920,7 +1114,10 @@
                 return;
             }
 
-            if (!agregarUnidad(u.producto, u.nombre, { id: u.id, serial: u.serial })) return;
+            if (!agregarUnidad(u.producto, u.nombre, {
+                id: u.id,
+                serial: u.serial
+            })) return;
 
             msg("✓ " + u.serial + " · " + u.nombre + " — lo tiene asignado.", "ok");
             return;
@@ -966,6 +1163,7 @@
 
                 if (d.tipo === "NO_REGISTRADO") {
                     serialPendiente = low;
+
                     $("caja-prod").classList.remove("hidden");
 
                     msg(
@@ -973,6 +1171,7 @@
                         " Elija el material y pulse Validar otra vez para reportarlo.",
                         "warn"
                     );
+
                     return;
                 }
 
@@ -985,7 +1184,10 @@
                 }
 
                 if (d.tipo === "OK") {
-                    if (!agregarUnidad(d.producto, d.nombre, { id: d.id, serial: d.serial })) return;
+                    if (!agregarUnidad(d.producto, d.nombre, {
+                        id: d.id,
+                        serial: d.serial
+                    })) return;
 
                     msg("✓ " + d.serial + " — lo tiene asignado.", "ok");
                     return;
@@ -1000,7 +1202,8 @@
                 })) return;
 
                 msg(
-                    "⚠ " + d.serial + " — " + (tipos[d.tipo] || d.tipo) + ". " + d.mensaje,
+                    "⚠ " + d.serial + " — " +
+                    (tipos[d.tipo] || d.tipo) + ". " + d.mensaje,
                     "warn"
                 );
             })
@@ -1010,7 +1213,9 @@
             });
     }
 
-    if ($("btn-add-serial")) $("btn-add-serial").addEventListener("click", validarSerial);
+    if ($("btn-add-serial")) {
+        $("btn-add-serial").addEventListener("click", validarSerial);
+    }
 
     if ($("in-serial")) {
 
@@ -1021,23 +1226,34 @@
                 e.preventDefault();
                 sugIdx = (sugIdx + 1) % n;
                 marcarSug();
+
             } else if (e.key === "ArrowUp" && n) {
                 e.preventDefault();
                 sugIdx = sugIdx <= 0 ? n - 1 : sugIdx - 1;
                 marcarSug();
+
             } else if (e.key === "Enter") {
                 e.preventDefault();
-                if (sugIdx >= 0 && sugLista[sugIdx]) elegirSug(sugLista[sugIdx]);
-                else validarSerial();
+
+                if (sugIdx >= 0 && sugLista[sugIdx]) {
+                    elegirSug(sugLista[sugIdx]);
+                } else {
+                    validarSerial();
+                }
+
             } else if (e.key === "Escape") {
                 cerrarSug();
             }
         });
 
         $("in-serial").addEventListener("input", function () {
-            if (serialPendiente && this.value.trim().toLowerCase() !== serialPendiente) {
+            if (
+                serialPendiente &&
+                this.value.trim().toLowerCase() !== serialPendiente
+            ) {
                 ocultarCajaProd();
             }
+
             sugerir();
         });
 
@@ -1045,21 +1261,28 @@
     }
 
     document.addEventListener("click", function (e) {
-        if (!e.target.closest(".serial-wrap")) cerrarSug();
+        if (!e.target.closest(".serial-wrap")) {
+            cerrarSug();
+        }
     });
 
     /* ================= TABLA ================= */
 
     function celda(tr, txt, cls) {
         var td = document.createElement("td");
+
         td.textContent = txt;
+
         if (cls) td.className = cls;
+
         tr.appendChild(td);
+
         return td;
     }
 
     function render() {
         var tb = $("lineas");
+
         if (!tb) return;
 
         tb.innerHTML = "";
@@ -1076,18 +1299,27 @@
                 l.unidades.forEach(function (u, j) {
                     var c = document.createElement("span");
 
-                    c.className = "chip" + (u.tipo ? (instalaU(u) ? " warn" : " bad") : "");
+                    c.className = "chip" +
+                        (u.tipo ? (instalaU(u) ? " warn" : " bad") : "");
+
                     c.title = u.aviso || "";
 
-                    c.appendChild(document.createTextNode((u.tipo ? "⚠ " : "✓ ") + u.serial));
+                    c.appendChild(
+                        document.createTextNode((u.tipo ? "⚠ " : "✓ ") + u.serial)
+                    );
 
                     var b = document.createElement("button");
+
                     b.type = "button";
                     b.textContent = "×";
 
                     b.onclick = function () {
                         l.unidades.splice(j, 1);
-                        if (!l.unidades.length) lineas.splice(i, 1);
+
+                        if (!l.unidades.length) {
+                            lineas.splice(i, 1);
+                        }
+
                         render();
                         pintarStock();
                     };
@@ -1097,12 +1329,15 @@
 
                     if (u.tipo) {
                         var a = document.createElement("div");
+
                         a.className = "aviso";
+
                         a.textContent =
                             (tipos[u.tipo] || u.tipo) +
                             (instalaU(u)
                                 ? " — se regulariza al guardar."
                                 : " — NO se instala, solo se reporta.");
+
                         det.appendChild(a);
                     }
                 });
@@ -1112,11 +1347,16 @@
 
                 if (ex > 0) {
                     var a2 = document.createElement("div");
+
                     a2.className = "aviso";
+
                     a2.textContent =
-                        "⚠ " + ex + " sin asignación previa — se reportará como inconsistencia (" +
+                        "⚠ " + ex +
+                        " sin asignación previa — se reportará como inconsistencia (" +
                         (l.cantidad - ex) + " se instalan).";
+
                     det.appendChild(a2);
+
                 } else {
                     det.textContent = "—";
                 }
@@ -1130,6 +1370,7 @@
             tdx.className = "n";
 
             var x = document.createElement("button");
+
             x.type = "button";
             x.className = "x";
             x.textContent = "🗑";
@@ -1142,34 +1383,49 @@
 
             tdx.appendChild(x);
             tr.appendChild(tdx);
+
             tb.appendChild(tr);
         });
 
-        if ($("vacio")) $("vacio").style.display = lineas.length ? "none" : "";
+        if ($("vacio")) {
+            $("vacio").style.display = lineas.length ? "none" : "";
+        }
 
         informe();
         resumen();
 
         var k = nInc();
-        var total = lineas.reduce(function (a, l) { return a + cantLinea(l); }, 0);
+
+        var total = lineas.reduce(function (a, l) {
+            return a + cantLinea(l);
+        }, 0);
 
         if ($("n-inc")) {
             $("n-inc").textContent = k
-                ? "✓ " + (total - k) + " correcta(s) · ⚠ " + k + " inconsistente(s) · "
+                ? "✓ " + (total - k) +
+                  " correcta(s) · ⚠ " + k + " inconsistente(s) · "
                 : "";
         }
 
-        if ($("total-gen")) $("total-gen").textContent = totalInstala();
+        if ($("total-gen")) {
+            $("total-gen").textContent = totalInstala();
+        }
 
-        if ($("payload")) $("payload").value = JSON.stringify(construirPayload());
+        if ($("payload")) {
+            $("payload").value = JSON.stringify(construirPayload());
+        }
+
         // Solo para repintar la pantalla si el servidor devuelve un error
-        if ($("payload-ui")) $("payload-ui").value = JSON.stringify(lineas);
+        if ($("payload-ui")) {
+            $("payload-ui").value = JSON.stringify(lineas);
+        }
     }
 
     /* ================= INFORME ================= */
 
     function informe() {
         var t = $("informe");
+
         if (!t) return;
 
         t.innerHTML = "";
@@ -1179,59 +1435,79 @@
         var head = document.createElement("tr");
 
         ["Concepto"]
-            .concat(lineas.map(function (l) { return l.nombre; }), ["Total"])
+            .concat(lineas.map(function (l) {
+                return l.nombre;
+            }), ["Total"])
             .forEach(function (h, k) {
                 var th = document.createElement("th");
+
                 th.textContent = h;
+
                 if (k) th.className = "n";
+
                 head.appendChild(th);
             });
 
         t.appendChild(head);
 
         var r1 = document.createElement("tr");
+
         celda(r1, "Cantidad instalada");
 
-        lineas.forEach(function (l) { celda(r1, cantInstala(l), "n"); });
+        lineas.forEach(function (l) {
+            celda(r1, cantInstala(l), "n");
+        });
 
         celda(r1, totalInstala(), "n").style.fontWeight = "700";
+
         t.appendChild(r1);
 
-        if (lineas.some(function (l) { return l.serializado; })) {
+        if (lineas.some(function (l) {
+            return l.serializado;
+        })) {
             var r2 = document.createElement("tr");
+
             celda(r2, "Seriales");
 
             lineas.forEach(function (l) {
                 celda(
                     r2,
                     l.serializado
-                        ? l.unidades.map(function (u) { return u.serial; }).join(", ")
+                        ? l.unidades.map(function (u) {
+                            return u.serial;
+                        }).join(", ")
                         : "—"
                 );
             });
 
             celda(r2, "");
+
             t.appendChild(r2);
         }
 
         if (nInc() > 0) {
             var r3 = document.createElement("tr");
+
             celda(r3, "⚠ Inconsistencias");
 
             var ti = 0;
 
             lineas.forEach(function (l) {
                 var c = l.serializado
-                    ? l.unidades.filter(function (u) { return !!u.tipo; }).length
+                    ? l.unidades.filter(function (u) {
+                        return !!u.tipo;
+                    }).length
                     : exceso(l);
 
                 ti += c;
 
                 var td = celda(r3, c || "—", "n");
+
                 td.style.color = c ? "#b54708" : "";
             });
 
             celda(r3, ti, "n").style.fontWeight = "700";
+
             t.appendChild(r3);
         }
     }
@@ -1240,11 +1516,12 @@
 
     var campoIvt = $("id_numero_ivt");
     var tempIvt = null;
-    var ultimoIvt = null;      // null = aún no validado
+    var ultimoIvt = null;
     var avisoIvt = null;
 
     function pintarIvt(texto, nivel) {
         if (!avisoIvt) return;
+
         avisoIvt.textContent = texto || "";
         avisoIvt.className = "msg " + (texto ? nivel : "");
     }
@@ -1254,6 +1531,7 @@
         if (!campoIvt) return Promise.resolve();
 
         var n = campoIvt.value.trim();
+
         if (n === ultimoIvt) return Promise.resolve();
 
         ultimoIvt = n;
@@ -1267,15 +1545,17 @@
         pintarIvt("Validando IVT…", "ok");
 
         return fetch(
-            urlIvt + "?tecnico=" + encodeURIComponent(tecnicoId) +
-            "&numero=" + encodeURIComponent(n) + opIvt
+            urlIvt +
+            "?tecnico=" + encodeURIComponent(tecnicoId) +
+            "&numero=" + encodeURIComponent(n) +
+            opIvt
         )
             .then(function (r) {
                 if (!r.ok) throw new Error("HTTP " + r.status);
                 return r.json();
             })
             .then(function (d) {
-                if (campoIvt.value.trim() !== n) return;   // ya cambió el número
+                if (campoIvt.value.trim() !== n) return;
 
                 if (d.ok) {
                     ivtTipo = "";
@@ -1284,26 +1564,33 @@
                 }
 
                 ivtTipo = d.tipo || "IVT";
+
                 var estado = tipos[ivtTipo] || "IVT con novedad";
                 var detalle = (d.mensaje || "").replace(/^⚠\s*/, "");
+
                 pintarIvt("⚠ " + estado + ". " + detalle, "warn");
             })
             .catch(function (error) {
                 console.error("Error validando IVT:", error);
+
                 ultimoIvt = null;
+
                 pintarIvt("No se pudo validar el IVT.", "err");
             });
     }
 
     if (campoIvt) {
         avisoIvt = document.createElement("div");
+
         avisoIvt.className = "msg";
+
         campoIvt.parentNode.appendChild(avisoIvt);
 
         campoIvt.addEventListener("input", function () {
             clearTimeout(tempIvt);
             tempIvt = setTimeout(validarIvt, 400);
         });
+
         campoIvt.addEventListener("blur", validarIvt);
     }
 
@@ -1312,34 +1599,75 @@
     var formulario = $("form-instalar");
 
     if (formulario) {
+
         // Enter en un campo de texto NO envía el formulario
         formulario.addEventListener("keydown", function (e) {
-            if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type !== "submit") {
+
+            if (e.key !== "Enter") return;
+
+            // Permitir que Enter siga funcionando en el campo de serial
+            if (e.target.id === "in-serial") return;
+
+            // Evitar envío automático desde los demás campos
+            if (
+                e.target.tagName === "INPUT" &&
+                e.target.type !== "submit"
+            ) {
                 e.preventDefault();
             }
         });
 
         formulario.addEventListener("submit", function (e) {
-            var instala = instalaAhora();
 
-            if (instala && !lineas.length && !pruebasMinimas()) {   // <-- cambia
+            // Validar actividad antes de guardar
+            var campoActividad = document.getElementById("id_actividad");
+
+            if (
+                campoActividad &&
+                !campoActividad.disabled &&
+                campoActividad.offsetParent !== null &&
+                !campoActividad.value
+            ) {
                 e.preventDefault();
-                msg("✗ Agregue al menos un material o serial, o marque «Pruebas mínimas».");
+
+                alert("Debe seleccionar una actividad de mantenimiento.");
+
+                campoActividad.focus();
+
                 return;
             }
 
+            var instala = instalaAhora();
+
+            // Si instala material, debe agregar materiales o seleccionar
+            // una actividad que esté configurada sin material.
+            if (instala && !lineas.length && !pruebasMinimas()) {
+                e.preventDefault();
+
+                msg(
+                    "✗ Agregue al menos un material o serial, o elija una actividad sin material (J12)."
+                );
+
+                return;
+            }
+
+            // Si no instala, limpiar cualquier material de la lista
             if (!instala && lineas.length) {
                 lineas.length = 0;
                 render();
             }
 
-            // Si el IVT aún no se validó (o está validando), espera y vuelve a enviar
+            // Si el IVT aún no se validó (o está validando),
+            // espera y vuelve a enviar.
             if (campoIvt && campoIvt.value.trim() !== ultimoIvt) {
                 e.preventDefault();
+
                 clearTimeout(tempIvt);
+
                 validarIvt().then(function () {
                     formulario.requestSubmit();
                 });
+
                 return;
             }
 
@@ -1348,10 +1676,15 @@
             var lineasAlerta = [];
 
             if (k) {
-                lineasAlerta.push("• Materiales con inconsistencia: " + k);
+                lineasAlerta.push(
+                    "• Materiales con inconsistencia: " + k
+                );
             }
+
             if (ivtTipo) {
-                lineasAlerta.push("• IVT: " + (tipos[ivtTipo] || ivtTipo));
+                lineasAlerta.push(
+                    "• IVT: " + (tipos[ivtTipo] || ivtTipo)
+                );
             }
 
             if (lineasAlerta.length) {
@@ -1361,6 +1694,7 @@
                     "\n\nSe guardará y quedarán registradas para revisión del almacén.\n\n" +
                     "¿Desea aceptar y guardar?"
                 );
+
                 if (!ok) {
                     e.preventDefault();
                     return;
@@ -1368,8 +1702,13 @@
             }
 
             $("payload").value = JSON.stringify(construirPayload());
-            if ($("payload-ui")) $("payload-ui").value = JSON.stringify(lineas);
-            // El bloqueo del botón lo hace base.html solo si el envío no fue cancelado
+
+            if ($("payload-ui")) {
+                $("payload-ui").value = JSON.stringify(lineas);
+            }
+
+            // El bloqueo del botón lo hace base.html
+            // solo si el envío no fue cancelado.
         });
     }
 
@@ -1378,26 +1717,40 @@
     ajustarEstados();
     filtrarAnomalias();
     filtrarActividades();
+    limpiarSiNoInstala();
     evaluarEstado();
     ajustarOrden();
+
     render();
     pintarStock();
 
     var resumenErr = document.querySelector(".campo-error, .card.errores");
-    if (resumenErr) resumenErr.scrollIntoView({ behavior: "smooth", block: "center" });
+
+    if (resumenErr) {
+        resumenErr.scrollIntoView({
+            behavior: "smooth",
+            block: "center"
+        });
+    }
 
     // Al abrir (edición o recarga con error) ya muestra el estado del IVT
-    if (campoIvt && campoIvt.value.trim()) validarIvt();
+    if (campoIvt && campoIvt.value.trim()) {
+        validarIvt();
+    }
 
     /* ================= ORDEN YA REGISTRADA ================= */
 
     if (campoOrden && !modoEdicion) {
+
         var avisoOrden = document.createElement("div");
+
         avisoOrden.className = "msg";
+
         campoOrden.parentNode.appendChild(avisoOrden);
 
         var revisarOrden = function () {
             var n = campoOrden.value.trim();
+
             if (!n) {
                 avisoOrden.textContent = "";
                 $("btn-guardar").disabled = false;
@@ -1405,10 +1758,15 @@
             }
 
             fetch(urlOrden + "?numero=" + encodeURIComponent(n))
-                .then(function (r) { return r.json(); })
+                .then(function (r) {
+                    return r.json();
+                })
                 .then(function (d) {
                     avisoOrden.textContent = d.mensaje || "";
-                    avisoOrden.className = "msg " + (d.bloquea ? "err" : (d.existe ? "warn" : ""));
+
+                    avisoOrden.className = "msg " +
+                        (d.bloquea ? "err" : (d.existe ? "warn" : ""));
+
                     $("btn-guardar").disabled = !!d.bloquea;
                 })
                 .catch(function () {});
@@ -1416,8 +1774,12 @@
 
         campoOrden.addEventListener("blur", revisarOrden);
         campoOrden.addEventListener("change", revisarOrden);
-        if (campoOrden.value.trim()) revisarOrden();
+
+        if (campoOrden.value.trim()) {
+            revisarOrden();
+        }
     }
+
 })();
 </script>
 {% endblock %}
