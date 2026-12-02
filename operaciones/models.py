@@ -395,13 +395,40 @@ class CargaSAP(models.Model):
 
     hash_archivo = models.CharField(max_length=64, blank=True, db_index=True)
 
+    filas_neto_cero = models.PositiveIntegerField(default=0)
+
     class Meta:
         ordering = ["-fecha"]
 
     def __str__(self):
         return f"Carga SAP #{self.pk} - {self.fecha}"
 
+class MovimientoSAP(models.Model):
+    carga = models.ForeignKey(CargaSAP, on_delete=models.CASCADE, related_name="movimientos")
+    fila = models.PositiveIntegerField()
+    fecha = models.DateField(null=True, blank=True, db_index=True)
+    documento = models.CharField(max_length=20, blank=True)
+    material = models.CharField(max_length=30, db_index=True)
+    descripcion = models.CharField(max_length=200, blank=True)
+    cantidad = models.DecimalField(max_digits=14, decimal_places=3)
+    clase = models.CharField(max_length=5, blank=True)
+    tipo = models.CharField(max_length=15, db_index=True)
+    orden = models.CharField(max_length=30, blank=True, db_index=True)
+    reserva = models.CharField(max_length=20, blank=True)
+    cliente = models.CharField(max_length=20, blank=True)
+    usuario_sap = models.CharField(max_length=20, blank=True)
+    manual = models.BooleanField(default=False)
+    en_alcance = models.BooleanField(default=True, db_index=True)
 
+    class Meta:
+        ordering = ["-fecha", "fila"]
+        indexes = [
+            models.Index(fields=["carga", "tipo"]),
+            models.Index(fields=["carga", "material"]),
+        ]
+
+    def __str__(self):
+        return f"{self.fecha} · {self.clase} · {self.material} · {self.cantidad}"
 # =====================================================================
 # Registro de cada fila de SAP
 # =====================================================================
@@ -411,6 +438,7 @@ class RegistroSAP(models.Model):
         OK = "OK", "Conciliado"
         ERROR = "ERROR", "Con error"
         IGNORADO = "IGNORADO", "Ya conciliado antes"
+        NETO_CERO = "NETO_CERO", "Neto cero"
 
     RESUELTO_POR = [
         ("CICB", "Se corrigió en CICB"),
@@ -446,7 +474,7 @@ class RegistroSAP(models.Model):
     operacion = models.ForeignKey(
         "operaciones.Operacion",
         null=True, blank=True,
-        on_delete=models.PROTECT,
+        on_delete=models.SET_NULL,      # antes PROTECT
         related_name="registros_sap",
     )
     tecnico = models.ForeignKey(
@@ -491,7 +519,11 @@ class RegistroSAP(models.Model):
 
     class Meta:
         ordering = ["fila"]
-        indexes = [models.Index(fields=["clave_unica", "estado"])]
+        indexes = [
+            models.Index(fields=["clave_unica", "estado"]),
+            models.Index(fields=["carga", "estado"]),
+        ]
+
 
     def __str__(self):
         return f"Fila {self.fila} - {self.numero_orden} - {self.estado}"

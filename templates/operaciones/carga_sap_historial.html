@@ -26,6 +26,7 @@
                     <option value="">Todos</option>
                     <option value="OK" {% if estado_sel == "OK" %}selected{% endif %}>Sin errores</option>
                     <option value="ERROR" {% if estado_sel == "ERROR" %}selected{% endif %}>Con errores</option>
+                    <option value="NETO_CERO"{% if estado_sel == "NETO_CERO" %}selected{% endif %}>Con neto cero</option>
                 </select></div>
             <div class="col-md-3"><label class="form-label">Archivo o usuario</label>
                 <input type="search" name="q" value="{{ q }}" class="form-control"
@@ -41,53 +42,112 @@
         <table class="table table-bordered table-hover align-middle">
             <thead class="table-dark">
                 <tr>
-                    <th>ID</th><th>Fecha y hora</th><th>Archivo</th><th>Usuario</th>
-                    <th>Total</th><th>Conciliados</th><th>Errores</th><th>Ignorados</th>
-                    <th>Resultado</th><th>Acciones</th>
+                    <th>ID</th>
+                    <th>Fecha y hora</th>
+                    <th>Archivo</th>
+                    <th>Usuario</th>
+                    <th>Órdenes procesadas</th>
+                    <th>Conciliadas</th>
+                    <th>Con error</th>
+                    <th>Neto cero</th>
+                    <th>Resultado</th>
+                    <th>Acciones</th>
                 </tr>
             </thead>
+
             <tbody>
             {% for carga in cargas %}
                 <tr>
                     <td>{{ carga.pk }}</td>
+
                     <td>{{ carga.fecha|date:"d/m/Y H:i:s" }}</td>
-                    <td>{% if carga.archivo %}{{ carga.archivo.name }}{% else %}—{% endif %}</td>
-                    <td>{{ carga.usuario|default:"—" }}</td>
-                    <td>{{ carga.total_filas }}</td>
-                    <td class="text-success fw-bold">{{ carga.filas_ok }}</td>
-                    <td class="text-danger fw-bold">{{ carga.filas_error }}</td>
-                    <td class="text-muted">{{ carga.filas_ignoradas }}</td>
+
                     <td>
-                        {% if carga.filas_error %}<span class="badge bg-danger">Con errores</span>
-                        {% elif carga.filas_ok %}<span class="badge bg-success">Sin errores</span>
-                        {% else %}<span class="badge bg-secondary">Todo ignorado</span>{% endif %}
+                        {% if carga.archivo %}
+                            {{ carga.archivo.name }}
+                        {% else %}
+                            —
+                        {% endif %}
                     </td>
+
+                    <td>{{ carga.usuario|default:"—" }}</td>
+
+                    <td>{{ carga.n_ordenes }}</td>
+
+                    <td class="text-success fw-bold">
+                        {{ carga.n_ordenes_ok }}
+                    </td>
+
+                    <td class="text-danger fw-bold">
+                        {{ carga.n_ordenes_error }}
+                    </td>
+
+                    <td class="text-info fw-bold">
+                        {{ carga.filas_neto_cero }}
+                    </td>
+
+                    <td>
+                        {% if carga.n_ordenes_error %}
+                            <span class="badge bg-danger">Con errores</span>
+
+                        {% elif carga.filas_neto_cero and not carga.n_ordenes_ok %}
+                            <span class="badge bg-info text-dark">Neto cero</span>
+
+                        {% elif carga.n_ordenes_ok %}
+                            <span class="badge bg-success">Conciliada</span>
+
+                        {% else %}
+                            <span class="badge bg-secondary">Sin registros</span>
+                        {% endif %}
+                    </td>
+
                     <td class="text-nowrap">
                         <a class="btn btn-sm btn-outline-primary"
-                           href="{% url 'operaciones:carga_sap_detalle' carga.pk %}">Ver registros</a>
+                        href="{% url 'operaciones:carga_sap_detalle' carga.pk %}">
+                            Ver órdenes
+                        </a>
+
+                        {% if carga.filas_neto_cero %}
+                            <a class="btn btn-sm btn-outline-info"
+                            href="{% url 'operaciones:carga_sap_detalle' carga.pk %}?estado=NETO_CERO">
+                                Ver netos cero
+                            </a>
+                        {% endif %}
+
                         {% if carga.errores_resumen %}
-                        <button class="btn btn-sm btn-outline-danger" type="button"
-                                data-bs-toggle="collapse" data-bs-target="#err{{ carga.pk }}">
-                            Ver errores
-                        </button>
+                            <button class="btn btn-sm btn-outline-danger"
+                                    type="button"
+                                    data-bs-toggle="collapse"
+                                    data-bs-target="#err{{ carga.pk }}">
+                                Ver errores
+                            </button>
                         {% endif %}
                     </td>
                 </tr>
+
                 {% if carga.errores_resumen %}
-                <tr class="collapse" id="err{{ carga.pk }}">
-                    <td colspan="10" class="bg-light">
-                        <span class="small text-muted me-2">Errores por causa:</span>
-                        {% for e in carga.errores_resumen %}
-                        <a class="badge text-bg-danger text-decoration-none me-1"
-                           href="{% url 'operaciones:carga_sap_detalle' carga.pk %}?estado=ERROR&tipo_error={{ e.codigo|urlencode }}">
-                            {{ e.label }} · {{ e.n }}
-                        </a>
-                        {% endfor %}
+                    <tr class="collapse" id="err{{ carga.pk }}">
+                        <td colspan="10" class="bg-light">
+                            <span class="small text-muted me-2">
+                                Errores por causa:
+                            </span>
+
+                            {% for e in carga.errores_resumen %}
+                                <a class="badge text-bg-danger text-decoration-none me-1"
+                                href="{% url 'operaciones:carga_sap_detalle' carga.pk %}?estado=ERROR&tipo_error={{ e.codigo|urlencode }}">
+                                    {{ e.label }} · {{ e.n }}
+                                </a>
+                            {% endfor %}
+                        </td>
+                    </tr>
+                {% endif %}
+
+            {% empty %}
+                <tr>
+                    <td colspan="10" class="text-center py-4">
+                        No hay cargas SAP para los filtros seleccionados.
                     </td>
                 </tr>
-                {% endif %}
-            {% empty %}
-                <tr><td colspan="10" class="text-center py-4">No hay cargas SAP para los filtros seleccionados.</td></tr>
             {% endfor %}
             </tbody>
         </table>

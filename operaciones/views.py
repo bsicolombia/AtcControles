@@ -1,3 +1,4 @@
+from django.db.models import Q, Count, Min
 from django.core.cache import cache
 from .actividad import registrar
 import logging
@@ -215,6 +216,23 @@ def contadores_tipos(qs_sin_tipo, request):
 
     return items, "?" + base.urlencode(), total
 
+def clasificar_ordenes(registros):
+    por_orden = defaultdict(set)
+    for orden, estado in (
+        registros.order_by().values_list("numero_orden", "estado").distinct()
+    ):
+        por_orden[orden].add(estado)
+
+    con_error, conciliadas, neto_cero = set(), set(), set()
+    for orden, estados in por_orden.items():
+        if E.ERROR in estados:
+            con_error.add(orden)
+        elif E.OK in estados:
+            conciliadas.add(orden)
+        elif E.NETO_CERO in estados:
+            neto_cero.add(orden)
+    return con_error, conciliadas, neto_cero
+
 def _con_label(qs):
     return [
         {"codigo": x["tipo_error"],
@@ -234,7 +252,7 @@ class QuerystringMixin:
         return ctx
 
 
-# ------------------------------------------------------------------ carga
+# ---# ------------------------------------------------------------------ carga
 class CargaSAPView(FormPageMixin, RolRequeridoMixin, FormView):
     roles_permitidos = ROLES_ALMACEN
     form_class = CargaSAPForm
@@ -261,21 +279,37 @@ class CargaSAPView(FormPageMixin, RolRequeridoMixin, FormView):
             )
             return self.form_invalid(form)
 
+        # Alertas de todo el archivo (ajustes, fuera de alcance, sin orden...).
+        # Si fallara, la carga ya quedó guardada: no debe romper la respuesta.
+        try:
+            n_alertas = len(services_sap.alertas_carga(carga))
+        except Exception:
+            logging.getLogger(__name__).exception("No se pudieron calcular las alertas de la carga")
+            n_alertas = 0
+
         resumen = (
-            f"Carga #{carga.pk}: {carga.filas_ok} conciliados, "
-            f"{carga.filas_error} con errores y "
-            f"{carga.filas_ignoradas} ignorados (ya cargados antes)."
+            f"Carga #{carga.pk}: "
+            f"{carga.filas_ok} materiales conciliados, "
+            f"{carga.filas_error} con error y "
+            f"{carga.filas_neto_cero} con neto cero. "
+            f"{carga.filas_sin_orden} movimientos sin orden "
+            "(recepciones, ajustes y traslados). "
+            f"{n_alertas} alerta(s) del archivo."
         )
-        if carga.filas_error:
+        if carga.filas_error or n_alertas:
             messages.warning(self.request, resumen)
         else:
             messages.success(self.request, resumen)
 
         registrar(self.request, RegistroActividad.Accion.CARGA_SAP, f"Carga #{carga.pk}",
-                  detalle=resumen,
-                  datos={"ok": carga.filas_ok, "error": carga.filas_error,
-                         "ignoradas": carga.filas_ignoradas})
-        
+                detalle=resumen,
+                datos={
+                    "ok": carga.filas_ok,
+                    "error": carga.filas_error,
+                    "neto_cero": carga.filas_neto_cero,
+                    "alertas": n_alertas,
+                })
+
         from almacen.context_processors import invalidar_burbujas_conciliacion
         invalidar_burbujas_conciliacion()
         return HttpResponseRedirect(
@@ -299,8 +333,6 @@ def descargar_plantilla_sap(request):
     resp["Content-Disposition"] = 'attachment; filename="plantilla_sap.xlsx"'
     wb.save(resp)
     return resp
-
-
 # ------------------------------------------------------------------ historial
 class HistorialCargaSAPView(QuerystringMixin, RolRequeridoMixin, ListView):
     roles_permitidos = ROLES_ALMACEN
@@ -312,19 +344,33 @@ class HistorialCargaSAPView(QuerystringMixin, RolRequeridoMixin, ListView):
     def get_queryset(self):
         qs = CargaSAP.objects.select_related("usuario").order_by("-fecha", "-pk")
         g = self.request.GET
-        desde, hasta = g.get("desde", "").strip(), g.get("hasta", "").strip()
-        estado, q = g.get("estado", "").strip(), g.get("q", "").strip()
+
+        desde = g.get("desde", "").strip()
+        hasta = g.get("hasta", "").strip()
+        estado = g.get("estado", "").strip().upper()
+        q = g.get("q", "").strip()
 
         if desde:
             qs = qs.filter(fecha__date__gte=desde)
+
         if hasta:
             qs = qs.filter(fecha__date__lte=hasta)
+
         if estado == "OK":
             qs = qs.filter(filas_error=0, filas_ok__gt=0)
+
         elif estado == "ERROR":
             qs = qs.filter(filas_error__gt=0)
+
+        elif estado == "NETO_CERO":
+            qs = qs.filter(filas_neto_cero__gt=0)
+
         if q:
-            qs = qs.filter(Q(archivo__icontains=q) | Q(usuario__username__icontains=q))
+            qs = qs.filter(
+                Q(archivo__icontains=q)
+                | Q(usuario__username__icontains=q)
+            )
+
         return qs
 
     def get_context_data(self, **kwargs):
@@ -334,11 +380,15 @@ class HistorialCargaSAPView(QuerystringMixin, RolRequeridoMixin, ListView):
                    estado_sel=g.get("estado", ""), q=g.get("q", ""))
 
         cargas = list(ctx["cargas"])
+        ids = [c.pk for c in cargas]
+
+        # Errores por causa, contando ÓRDENES distintas
         filas = (
             RegistroSAP.objects
-            .filter(carga_id__in=[c.pk for c in cargas], estado=E.ERROR)
+            .filter(carga_id__in=ids, estado=E.ERROR)
             .values("carga_id", "tipo_error")
-            .annotate(n=Count("id")).order_by("-n")
+            .annotate(n=Count("numero_orden", distinct=True))
+            .order_by("-n")
         )
         por_carga = defaultdict(list)
         for x in filas:
@@ -347,13 +397,39 @@ class HistorialCargaSAPView(QuerystringMixin, RolRequeridoMixin, ListView):
                 "label": services_sap.TIPOS_ERROR.get(x["tipo_error"], x["tipo_error"]),
                 "n": x["n"],
             })
+
+        # Estados de cada orden DENTRO de su propia carga
+        # (antes un error de otra carga sacaba la orden de "conciliadas")
+        estados = defaultdict(lambda: defaultdict(set))
+        for cid, orden, est in (
+            RegistroSAP.objects
+            .filter(carga_id__in=ids)
+            .exclude(estado=E.IGNORADO)
+            .order_by()
+            .values_list("carga_id", "numero_orden", "estado")
+            .distinct()
+        ):
+            estados[cid][orden].add(est)
+
         for c in cargas:
+            ordenes = estados.get(c.pk, {})
+
+            # Cada orden cuenta una sola vez: ERROR > OK > NETO_CERO
+            n_err = sum(1 for s in ordenes.values() if E.ERROR in s)
+            n_ok = sum(
+                1 for s in ordenes.values()
+                if E.ERROR not in s and E.OK in s
+            )
+
             c.errores_resumen = por_carga.get(c.pk, [])
+            c.n_ordenes = len(ordenes)
+            c.n_ordenes_error = n_err
+            c.n_ordenes_ok = n_ok
+            c.n_ordenes_neto_cero = len(ordenes) - n_err - n_ok
+
         ctx["cargas"] = cargas
+
         return ctx
-
-
-# ------------------------------------------------------------------ detalle
 class CargaSAPDetalleView(QuerystringMixin, RolRequeridoMixin, DetailView):
     roles_permitidos = ROLES_ALMACEN
     model = CargaSAP
@@ -366,43 +442,90 @@ class CargaSAPDetalleView(QuerystringMixin, RolRequeridoMixin, DetailView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         g = self.request.GET
-        estado = g.get("estado", "").strip()
+
+        estado = g.get("estado", "").strip().upper()
         tipo_error = g.get("tipo_error", "").strip()
         q = g.get("q", "").strip()
 
-        base = self.object.registros
-        regs = base.select_related(
-            "operacion", "tecnico", "producto", "unidad_serializada"
-        ).order_by("fila")
+        # Los registros antiguos IGNORADO no se mezclan con los nuevos estados.
+        base = self.object.registros.exclude(estado=E.IGNORADO)
 
-        if estado in RegistroSAP.Estado.values:
-            regs = regs.filter(estado=estado)
-        if tipo_error:
-            regs = regs.filter(tipo_error=tipo_error)
+        ordenes_error, ordenes_ok, ordenes_nc = clasificar_ordenes(base)
+
+        # Órdenes que corresponden al filtro de estado elegido.
+        seleccion = {
+            E.ERROR: ordenes_error,
+            E.OK: ordenes_ok,
+            E.NETO_CERO: ordenes_nc,
+        }.get(estado)
+
+        regs = base
+        if seleccion is not None:
+            regs = regs.filter(numero_orden__in=seleccion)
+
+        # El tipo de error solo aplica cuando se consultan errores.
+        if tipo_error and estado == E.ERROR:
+            regs = regs.filter(estado=E.ERROR, tipo_error=tipo_error)
+        else:
+            tipo_error = ""
+
+        # Búsqueda por orden, material, cuenta, técnico o diagnóstico.
         if q:
             regs = regs.filter(
                 Q(numero_orden__icontains=q)
-                | Q(codigo_unidad__icontains=q)
-                | Q(numero_serie__icontains=q)
+                | Q(codigo_producto__icontains=q)
                 | Q(cuenta_contrato__icontains=q)
                 | Q(tecnico__username__icontains=q)
                 | Q(tecnico__first_name__icontains=q)
                 | Q(tecnico__last_name__icontains=q)
-                | Q(tecnico__cedula__icontains=q)
-                | Q(error__icontains=q)
                 | Q(diagnostico__icontains=q)
             )
 
-        ctx["page_obj"] = Paginator(regs, 50).get_page(g.get("page"))
-        ctx["resumen_errores"] = _con_label(
-            base.filter(estado=E.ERROR).values("tipo_error")
-            .annotate(n=Count("id")).order_by("-n")
+        # Una fila por orden, ordenada por la primera fila del Excel (máx. 100).
+        numeros = (
+            regs.values("numero_orden")
+            .annotate(f=Min("fila"))
+            .order_by("f", "numero_orden")
         )
-        ctx.update(estado_sel=estado, tipo_error_sel=tipo_error, q=q)
+        lista = list(numeros.values_list("numero_orden", flat=True)[:100])
+
+        # Todos los materiales de las órdenes seleccionadas.
+        detalle = (
+            base.filter(numero_orden__in=lista)
+            .select_related("producto", "tecnico")
+            .order_by("fila")
+        )
+
+        # Tarjetas: cada orden cuenta una sola vez → la suma da n_ordenes.
+        ctx["n_ordenes_error"] = len(ordenes_error)
+        ctx["n_ordenes_ok"] = len(ordenes_ok)
+        ctx["n_neto_cero"] = len(ordenes_nc)
+        ctx["n_ordenes"] = len(ordenes_error) + len(ordenes_ok) + len(ordenes_nc)
+
+        # Resumen de errores por causa (órdenes distintas por causa).
+        ctx["resumen_errores"] = _con_label(
+            base.filter(estado=E.ERROR)
+            .values("tipo_error")
+            .annotate(n=Count("numero_orden", distinct=True))
+            .order_by("-n")
+        )
+
+        # Alertas de TODO el archivo (ajustes, fuera de alcance, sin orden...).
+        alertas = services_sap.alertas_carga(self.object)
+
+        ctx.update(
+            ordenes=services_sap.agrupar_por_orden(detalle, lista),
+            estado_sel=estado,
+            tipo_error_sel=tipo_error,
+            q=q,
+            mostrando_neto_cero=(estado == E.NETO_CERO),
+            alertas=alertas,
+            n_alertas=len(alertas),
+            n_alertas_altas=sum(1 for a in alertas if a["severidad"] == "ALTA"),
+        )
         return ctx
 
 
-
 # ------------------------------------------------------------------
 # CICB vs SAP
 # ------------------------------------------------------------------
@@ -411,7 +534,6 @@ class CargaSAPDetalleView(QuerystringMixin, RolRequeridoMixin, DetailView):
 # ------------------------------------------------------------------
 # CICB vs SAP
 # ------------------------------------------------------------------
-
 
 class ConciliacionSAPView(
     QuerystringMixin,
@@ -422,108 +544,62 @@ class ConciliacionSAPView(
     template_name = "operaciones/conciliacion_sap.html"
 
     def get_context_data(self, **kwargs):
+        from django.db.models import Min
+
         ctx = super().get_context_data(**kwargs)
         g = self.request.GET
         E = RegistroSAP.Estado
 
-        # --------------------------------------------------
-        # Valores de los filtros
-        # --------------------------------------------------
-        carga_sel = g.get("carga")
-        if carga_sel is None:
-            ultima = (
-                CargaSAP.objects
-                .order_by("-fecha", "-pk")
-                .first()
-            )
-            carga_sel = str(ultima.pk) if ultima else "todas"
-
+        ultima = CargaSAP.objects.order_by("-fecha", "-pk").first()
+        carga_sel = g.get("carga") or (str(ultima.pk) if ultima else "")
         tipo = g.get("tipo", "").strip()
         estado = g.get("estado", "").strip().upper()
         error = g.get("tipo_error", "").strip()
         q = g.get("q", "").strip()
 
-        # --------------------------------------------------
-        # Base de registros SAP
-        # No incluir PENDIENTE aquí: viene de CICB.
-        # --------------------------------------------------
-        qs = (
-            RegistroSAP.objects
-            .exclude(estado=E.IGNORADO)
-            .filter(
-                Q(estado=E.OK)
-                | Q(estado=E.ERROR, vigente=True)
-            )
-            .select_related(
-                "carga",
-                "producto__categoria",
-                "operacion",
-                "unidad_serializada",
-            )
-            .order_by("-carga__fecha", "fila")
+        # Todos los registros de la carga (sin filtros): sirve para ver la orden completa
+        base_carga = RegistroSAP.objects.filter(
+            carga_id=int(carga_sel) if carga_sel.isdigit() else 0
         )
+        # Órdenes que tienen al menos un material con error (en toda la carga)
+        ordenes_con_error = base_carga.filter(estado=E.ERROR).values("numero_orden")
 
-        # Filtros compartidos por los contadores SAP
-        # y por los resultados de SAP.
-        if carga_sel != "todas":
-            if carga_sel.isdigit():
-                qs = qs.filter(carga_id=int(carga_sel))
-            else:
-                qs = qs.none()
-
+        # Filtros de búsqueda
+        qs = base_carga
         if tipo.isdigit():
             qs = qs.filter(producto__categoria_id=int(tipo))
-
         if error:
             qs = qs.filter(tipo_error=error)
-
         if q:
             qs = qs.filter(
-                Q(numero_serie__icontains=q)
-                | Q(numero_orden__icontains=q)
+                Q(numero_orden__icontains=q)
                 | Q(cuenta_contrato__icontains=q)
                 | Q(codigo_producto__icontains=q)
-                | Q(codigo_unidad__icontains=q)
             )
 
-        # --------------------------------------------------
-        # CONTADORES SAP: antes del filtro de resultado.
-        # Así las tarjetas no se ponen en cero al seleccionarlas.
-        # --------------------------------------------------
-        n_ok = qs.filter(estado=E.OK).count()
-        n_error = qs.filter(
-            estado=E.ERROR,
-            vigente=True,
-        ).count()
+        # ---------------- Contadores POR ORDEN ----------------
+        n_ordenes = qs.order_by().values("numero_orden").distinct().count()
+        n_error = (qs.filter(numero_orden__in=ordenes_con_error)
+                   .order_by().values("numero_orden").distinct().count())
+        n_ok = n_ordenes - n_error
 
-        # --------------------------------------------------
-        # PENDIENTES CICB
-        # --------------------------------------------------
-        pendientes = list(
-            services_sap.instalados_sin_sap()
-        )
+        # ---------------- Pendientes (CICB sin conciliar) ----------------
+        pendientes = list(services_sap.instalados_sin_sap()) if (
+            ultima and carga_sel == str(ultima.pk)) else []
 
-        # Categoría de producto
         if tipo.isdigit():
             categoria_id = int(tipo)
-            pendientes = [
-                a for a in pendientes
-                if a.producto
-                and a.producto.categoria_id == categoria_id
-            ]
+            pendientes = [a for a in pendientes
+                          if a.producto and a.producto.categoria_id == categoria_id]
 
-        # Búsqueda de pendientes por identificador, producto,
-        # orden, cuenta de contrato o técnico.
         if q:
             termino = q.casefold()
             filtrados = []
-
             for a in pendientes:
                 unidad = getattr(a, "unidad_serializada", None)
                 operacion = getattr(a, "operacion", None)
                 tecnico = getattr(a, "tecnico", None)
                 producto = getattr(a, "producto", None)
-
                 valores = [
                     getattr(unidad, "numero_serie", ""),
                     getattr(unidad, "codigo", ""),
@@ -535,39 +611,39 @@ class ConciliacionSAPView(
                     getattr(tecnico, "last_name", ""),
                     getattr(tecnico, "username", ""),
                 ]
-
-                if any(
-                    termino in str(valor or "").casefold()
-                    for valor in valores
-                ):
+                if any(termino in str(v or "").casefold() for v in valores):
                     filtrados.append(a)
-
             pendientes = filtrados
 
         n_pendientes = len(pendientes)
 
-        # --------------------------------------------------
-        # FILTRO DE RESULTADO
-        # OK y ERROR muestran SAP.
-        # PENDIENTE muestra instalaciones CICB sin conciliar.
-        # --------------------------------------------------
+        # ---------------- Filtro de resultado (a nivel de ORDEN) ----------------
         if estado == "PENDIENTE":
             resultados = qs.none()
-        elif estado in (E.OK, E.ERROR):
-            resultados = qs.filter(estado=estado)
+        elif estado == E.ERROR:
+            resultados = qs.filter(numero_orden__in=ordenes_con_error)
+        elif estado == E.OK:
+            resultados = qs.exclude(numero_orden__in=ordenes_con_error)
         else:
             resultados = qs
 
+        # ---------------- Una fila por ORDEN, paginada por orden ----------------
+        numeros = (resultados.values("numero_orden")
+                   .annotate(f=Min("fila"))
+                   .order_by("f", "numero_orden"))
+        page_obj = Paginator(numeros, 50).get_page(g.get("page"))
+        lista = [x["numero_orden"] for x in page_obj]
+
+        detalle = (base_carga.filter(numero_orden__in=lista)
+                   .select_related("producto__categoria", "operacion", "tecnico")
+                   .order_by("fila"))
+        ordenes = services_sap.agrupar_por_orden(detalle, lista)
+
         ctx.update(
-            page_obj=Paginator(resultados, 50).get_page(
-                g.get("page")
-            ),
-            categorias=Categoria.objects.exclude(
-                prefijo=""
-            ).order_by("nombre"),
-            cargas=CargaSAP.objects.order_by(
-                "-fecha", "-pk"
-            )[:30],
+            page_obj=page_obj,
+            ordenes=ordenes,
+            categorias=Categoria.objects.exclude(prefijo="").order_by("nombre"),
+            cargas=CargaSAP.objects.order_by("-fecha", "-pk")[:30],
             tipos_error=[
                 {"codigo": k, "label": v}
                 for k, v in services_sap.TIPOS_ERROR.items()
@@ -577,13 +653,13 @@ class ConciliacionSAPView(
             estado_sel=estado,
             error_sel=error,
             q=q,
-            n_ok=n_ok,
-            n_error=n_error,
+            n_ordenes=n_ordenes,
+            n_ok=n_ok,          # órdenes conciliadas
+            n_error=n_error,    # órdenes con al menos un material en error
             instalados_pendientes=pendientes,
             n_pendientes=n_pendientes,
             mostrar_pendientes=(estado == "PENDIENTE"),
         )
-
         return ctx
 
 class ConsultaOrdenView(RolRequeridoMixin, TemplateView):
@@ -1369,6 +1445,7 @@ class OperacionUpdateView(
                     "materiales": len(payload),
                 },
             )
+            services_sap.reconciliar_ordenes_seguro(antes["numero_orden"], self.object.numero_orden)
 
             messages.success(
                 self.request,
@@ -1454,11 +1531,9 @@ class OperacionUpdateView(
         pend_cantidad = [
             {
                 "id": producto.pk,
+                "codigo": producto.codigo_producto or "",
                 "nombre": producto.nombre_completo,
-                "pendiente": cantidades.get(
-                    producto.pk,
-                    0,
-                ),
+                "pendiente": cantidades.get(producto.pk, 0),
             }
             for producto in Producto.objects.filter(
                 estado=True,
@@ -1600,6 +1675,7 @@ class OperacionReabrirView(RolRequeridoMixin, View):
             registrar(request, RegistroActividad.Accion.ORDEN_REACTIVADA, numero,
                       detalle=request.POST.get("motivo", "")[:300], tecnico=tecnico, datos=resumen)
             messages.success(request, f"Orden {numero} reabierta: ...")
+            services_sap.reconciliar_ordenes_seguro(numero)
         except services_inventario.ErrorInventario as exc:
             messages.error(request, str(exc))
         return redirect("operaciones:consulta_orden")

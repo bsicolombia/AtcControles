@@ -1,3 +1,4 @@
+from operaciones import services_sap
 from .context_processors import invalidar_burbujas_conciliacion, invalidar_burbuja_sin_ods
 from .sin_ods import ordenes_sin_ods_qs, con_cantidades
 from django.db.models.functions import Upper, Trim
@@ -110,14 +111,58 @@ def tecnicos_queryset():
         .distinct()
     )
     
-def _unidades_conciliadas_sap():
-    """IDs de unidades que SAP ya reportó y que coinciden con CICB (en cualquier carga)."""
-    return set(
-        RegistroSAP.objects
-        .filter(estado=RegistroSAP.Estado.OK, unidad_serializada__isnull=False)
-        .values_list("unidad_serializada_id", flat=True)
+def _unidades_con_sap(unidades):
+    """
+    IDs de unidades que SAP respalda.
+    SAP reporta por (orden, material) con una cantidad. Esa cantidad se
+    reparte entre las unidades instaladas en esa orden con ese material.
+    """
+    unidades = list(unidades)
+    E = RegistroSAP.Estado
+
+    ordenes = set()
+    for u in unidades:
+        if u.estado != UnidadSerializada.Estado.INSTALADO:
+            continue
+        a = _asignacion_relevante(u)
+        if a and a.operacion_id:
+            ordenes.add(a.operacion_id)
+
+    if not ordenes:
+        return set()
+
+    # Cantidad que SAP reporta por (operación, producto)
+    cupos = {
+        (r["operacion_id"], r["producto_id"]): r["t"] or 0
+        for r in (
+            RegistroSAP.objects
+            .filter(Q(estado=E.OK) | Q(estado=E.ERROR, vigente=True))
+            .filter(operacion_id__in=ordenes, producto__isnull=False)
+            .values("operacion_id", "producto_id")
+            .annotate(t=Sum("cantidad"))
+        )
+    }
+
+    # Todas las unidades instaladas en esas órdenes (orden fijo)
+    instaladas = (
+        Asignacion.objects
+        .filter(
+            operacion_id__in=ordenes,
+            estado=Asignacion.Estado.INSTALADA,
+            unidad_serializada__isnull=False,
+        )
+        .order_by("unidad_serializada_id")
+        .values_list("operacion_id", "producto_id", "unidad_serializada_id")
     )
 
+    resultado, usados = set(), {}
+    for op_id, prod_id, uid in instaladas:
+        clave = (op_id, prod_id)
+        if usados.get(clave, 0) < cupos.get(clave, 0):
+            resultado.add(uid)
+            usados[clave] = usados.get(clave, 0) + 1
+
+    return resultado
 def _fijar_pruebas_minimas(operacion, activo):
     datos = dict(operacion.datos_origen or {})
     if activo:
@@ -134,6 +179,19 @@ def _fijar_actividad(operacion, actividad):
     if operacion.actividad_id != nuevo:
         operacion.actividad = actividad
         operacion.save(update_fields=["actividad", "fecha_modificacion"])
+
+def _asignacion_relevante(unidad):
+    """Asignación que corresponde al estado actual de la unidad."""
+    if unidad.estado == UnidadSerializada.Estado.ASIGNADO:
+        estado = Asignacion.Estado.ASIGNADA
+    elif unidad.estado == UnidadSerializada.Estado.INSTALADO:
+        estado = Asignacion.Estado.INSTALADA
+    else:
+        return None
+    return next(
+        (a for a in getattr(unidad, "asignaciones_lista", []) if a.estado == estado),
+        None,
+    )
 # ============================================================
 # UTILIDADES
 # ============================================================
@@ -1029,22 +1087,22 @@ class UnidadListView(RolRequeridoMixin, BuscarMixin, ListView):
         )
 
         if comparacion in ("coinciden", "diferentes", "pendientes"):
-            sap_ok = _unidades_conciliadas_sap()
+            sap_ok = _unidades_con_sap(qs)
             ids_validos = []
 
-            for pk, est in qs.values_list("pk", "estado"):
-                five = 1 if est == UnidadSerializada.Estado.INSTALADO else 0
-                sap = 1 if pk in sap_ok else 0
+            for u in qs:
+                five = 1 if u.estado == UnidadSerializada.Estado.INSTALADO else 0
+                sap = 1 if u.pk in sap_ok else 0
 
                 if five and sap:
                     resultado = "coinciden"
                 elif five and not sap:
-                    resultado = "pendientes"      # instalado en CICB, SAP aún no lo reporta
+                    resultado = "pendientes"
                 else:
-                    resultado = "diferentes"      # SAP dice algo que CICB no respalda
+                    resultado = "diferentes"
 
                 if resultado == comparacion:
-                    ids_validos.append(pk)
+                    ids_validos.append(u.pk)
 
             qs = qs.filter(pk__in=ids_validos)
 
@@ -1089,32 +1147,14 @@ class UnidadListView(RolRequeridoMixin, BuscarMixin, ListView):
             estado=UnidadSerializada.Estado.INSTALADO
         ).exists()
 
-        # Resolver la asignación relevante de cada unidad.
-        for unidad in ctx["object_list"]:
-            unidad.asignacion_relevante = None
+        unidades = list(ctx["object_list"])
 
-            if unidad.estado == UnidadSerializada.Estado.ASIGNADO:
-                estado_asignacion = Asignacion.Estado.ASIGNADA
-            elif unidad.estado == UnidadSerializada.Estado.INSTALADO:
-                estado_asignacion = Asignacion.Estado.INSTALADA
-            else:
-                estado_asignacion = None
+        for unidad in unidades:
+            unidad.asignacion_relevante = _asignacion_relevante(unidad)
 
-            if estado_asignacion:
-                unidad.asignacion_relevante = next(
-                    (
-                        a for a in getattr(
-                            unidad, "asignaciones_lista", []
-                        )
-                        if a.estado == estado_asignacion
-                    ),
-                    None,
-                )
+        sap_ok = _unidades_con_sap(unidades)
 
-        # CICB y SAP por unidad (0 o 1)
-        sap_ok = _unidades_conciliadas_sap()
-
-        for unidad in ctx["object_list"]:
+        for unidad in unidades:
             unidad.five = 1 if unidad.estado == UnidadSerializada.Estado.INSTALADO else 0
             unidad.sap = 1 if unidad.pk in sap_ok else 0
 
@@ -1123,7 +1163,9 @@ class UnidadListView(RolRequeridoMixin, BuscarMixin, ListView):
             elif unidad.five or unidad.sap:
                 unidad.estado_sap = "error"
             else:
-                unidad.estado_sap = "neutro"      # disponible, asignado, dañado...
+                unidad.estado_sap = "neutro"
+
+        ctx["object_list"] = unidades
 
         return ctx
 
@@ -1867,6 +1909,7 @@ def _datos_pendientes_tecnico(tecnico, operacion=None):
     cantidad = [
         {
             "id": p.pk,
+            "codigo": p.codigo_producto or "",
             "nombre": p.nombre_completo,
             "pendiente": pend.get(p.pk, 0),
             "asignado": pend.get(p.pk, 0) > 0,
@@ -2004,6 +2047,7 @@ class TecnicoAsignacionesView(RolRequeridoMixin, TemplateView):
             devolver_token(request)      # error inesperado: no pierde el formulario
             raise
         invalidar_burbuja_sin_ods()
+        services_sap.reconciliar_ordenes_seguro(op.numero_orden)
 
         registrar(
             request, RegistroActividad.Accion.ORDEN_CREADA, op.numero_orden,
@@ -2135,6 +2179,7 @@ class AsignacionInstalarView(FormPageMixin, RolRequeridoMixin, FormView):
             form.add_error(None, str(e))
             return self.form_invalid(form)
         invalidar_burbuja_sin_ods()
+        services_sap.reconciliar_ordenes_seguro(op.numero_orden)
 
         if cantidad:
             self.asignacion.refresh_from_db()
@@ -2380,6 +2425,8 @@ def editar_instalacion(request, pk):
                             usuario=request.user,
                             motivo="IVT quitado al editar la orden",
                         )
+
+                    services_sap.reconciliar_ordenes_seguro(antes["orden"], operacion.numero_orden)
 
             except services.ErrorInventario as e:
                 operacion.refresh_from_db()
@@ -3477,16 +3524,28 @@ class EntregaDetailView(RolRequeridoMixin, DetailView):
             )
         )
 class EntregaPdfView(RolRequeridoMixin, View):
+    """
+    PDF carta (2 hojas), igual a la planilla física:
+      Hoja 1: MATERIAL (medidores ... empaques), ocupa toda la hoja.
+      Hoja 2: ACCESORIOS + texto legal + firmas, ocupa toda la hoja.
+    Las alturas de las filas se calculan para llenar la página.
+    """
     roles_permitidos = ROLES_ALMACEN
 
     def get(self, request, pk):
+        from io import BytesIO
         from xml.sax.saxutils import escape
 
         from reportlab.lib import colors
+        from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT
         from reportlab.lib.pagesizes import LETTER
         from reportlab.lib.styles import ParagraphStyle
         from reportlab.lib.units import cm
-        from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Table, TableStyle
+        from reportlab.pdfbase.pdfmetrics import stringWidth
+        from reportlab.platypus import (
+            Flowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer,
+            Table, TableStyle,
+        )
 
         e = get_object_or_404(
             EntregaMaterial.objects
@@ -3496,77 +3555,149 @@ class EntregaPdfView(RolRequeridoMixin, View):
         )
 
         es_devolucion = e.tipo == EntregaMaterial.Tipo.DEVOLUCION
+
         titulo_izq = (
             "DEVOLUCION DE MATERIAL A TECNICOS ATC"
-            if es_devolucion
-            else "ASIGNACION DE MATERIAL A TECNICOS ATC"
+            if es_devolucion else
+            "ASIGNACION DE MATERIAL A TECNICOS ATC"
         )
         titulo_der = (
             "DEVOLUCION DE ACCESORIOS A TECNICOS ATC"
-            if es_devolucion
-            else "ASIGNACION DE ACCESORIOS A TECNICOS ATC"
+            if es_devolucion else
+            "ASIGNACION DE ACCESORIOS A TECNICOS ATC"
         )
         etiqueta_fecha = "FECHA DEVOLUCION" if es_devolucion else "FECHA ASIGNACION"
 
-        nombre_tecnico = escape(str(_nombre(e.tecnico)))
-        cedula_tecnico = escape(str(_cedula(e.tecnico)))
-        nombre_asigna = escape(str(_nombre(e.entregado_por)))
-        fecha_txt = e.fecha.strftime("%d/%m/%Y")
+        nombre_tecnico = escape(str(_nombre(e.tecnico) or ""))
+        cedula_tecnico = escape(str(_cedula(e.tecnico) or ""))
+        nombre_asigna = escape(str(_nombre(e.entregado_por) or ""))
+        fecha_txt = escape(e.fecha.strftime("%d/%m/%Y"))
+
+        def _cargo_usuario(u):
+            """Cargo del usuario que asigna (campo cargo/puesto/rol)."""
+            if u is None:
+                return ""
+            for attr in ("cargo", "puesto", "rol"):
+                if not hasattr(u, attr):
+                    continue
+                display = getattr(u, f"get_{attr}_display", None)
+                valor = display() if callable(display) else getattr(u, attr)
+                # Si es una relación (ej. FK a un modelo Cargo), usar su texto
+                valor = str(valor or "").strip()
+                if valor:
+                    return valor.upper()
+            return ""
+
+        cargo_asigna = escape(_cargo_usuario(e.entregado_por))
 
         asignados = EntregaExcelView._agrupar_items(e)
 
+        # ------------------------------------------------------------
+        # Documento
+        # ------------------------------------------------------------
         buf = BytesIO()
-        # Hoja Carta VERTICAL (portrait), aprovechando al máximo el área imprimible
         doc = SimpleDocTemplate(
             buf,
             pagesize=LETTER,
             title=f"Planilla {e.codigo}",
             leftMargin=0.5 * cm,
             rightMargin=0.5 * cm,
-            topMargin=0.4 * cm,
-            bottomMargin=0.4 * cm,
+            topMargin=0.5 * cm,
+            bottomMargin=0.5 * cm,
         )
+
+        # El frame de SimpleDocTemplate trae 6pt de padding por lado.
+        ancho_util = doc.width - 12
+        alto_util = doc.height - 12 - 6  # 6pt de seguridad
 
         gris_hdr = colors.HexColor("#D9E1F2")
         gris_cat = colors.HexColor("#F2F4F8")
 
-        st_tit = ParagraphStyle(
-            "Tit", fontName="Helvetica-Bold", fontSize=12, leading=13.5, alignment=1
-        )
-        st_sub = ParagraphStyle(
-            "Sub", fontName="Helvetica-Bold", fontSize=7.5, leading=8.5, alignment=1
-        )
-        st_hdr = ParagraphStyle(
-            "Hdr", fontName="Helvetica-Bold", fontSize=8.0, leading=9.0
-        )
-        st_txt = ParagraphStyle(
-            "Txt", fontName="Helvetica", fontSize=7.4, leading=8.4
-        )
-        st_txt_b = ParagraphStyle(
-            "TxtB", fontName="Helvetica-Bold", fontSize=7.4, leading=8.4
-        )
-        st_cat = ParagraphStyle(
-            "Cat", fontName="Helvetica-Bold", fontSize=7.5, leading=8.5, alignment=1
-        )
-        st_legal = ParagraphStyle(
-            "Leg", fontName="Helvetica", fontSize=8.0, leading=9.8, alignment=4
-        )
+        def estilo(nombre, size, bold=False, align=TA_CENTER, leading=None):
+            return ParagraphStyle(
+                nombre,
+                fontName="Helvetica-Bold" if bold else "Helvetica",
+                fontSize=size,
+                leading=leading or size + 1.5,
+                alignment=align,
+            )
 
-        def construir_tabla_bloque(titulo_bloque, categorias, es_derecho=False):
+        st_tit = estilo("Titulo", 12, True, leading=14)
+        st_sub = estilo("Sub", 7.5, True)
+        st_hdr = estilo("Hdr", 8.5, True)
+        st_cod = estilo("Cod", 8, False)
+        st_cod_b = estilo("CodB", 8, True)
+        st_txt_c = estilo("TxtC", 8, False)
+        st_txt_l = estilo("TxtL", 8, False, align=TA_LEFT)
+        st_cant = estilo("Cant", 8.5, True)
+        st_ser = estilo("Ser", 7.5, False)
+        st_legal = estilo("Legal", 8.5, False, align=TA_JUSTIFY, leading=12)
+        st_lbl = estilo("Lbl", 8, True, align=TA_LEFT)
+        st_val = estilo("Val", 8.5, False, align=TA_LEFT)
+
+        # Etiquetas de categoria partidas en dos lineas (como en la planilla)
+        etiquetas_cat = {
+            "ADAPTADORES": "ADAPT\nADORES",
+            "PEGANTE": "PEGAN\nTE",
+        }
+
+        class TextoVertical(Flowable):
+            """Texto girado 90 grados que se ajusta al alto de la celda."""
+
+            def __init__(self, texto, ancho, alto, size=7.5):
+                super().__init__()
+                self.lineas = str(texto or "").split("\n")
+                self.w = ancho
+                self.h = alto
+                self.base = size
+
+            def wrap(self, availWidth, availHeight):
+                return self.w, self.h
+
+            def draw(self):
+                fuente = "Helvetica-Bold"
+                mayor = max(stringWidth(t, fuente, 1) for t in self.lineas) or 1
+                size = min(
+                    self.base,
+                    (self.h - 4) / mayor,
+                    (self.w - 2) / (len(self.lineas) * 1.2),
+                )
+                lead = size * 1.2
+                c = self.canv
+                c.saveState()
+                c.setFont(fuente, size)
+                c.translate(self.w / 2, self.h / 2)
+                c.rotate(90)
+                n = len(self.lineas)
+                for i, t in enumerate(self.lineas):
+                    dy = ((n - 1) / 2 - i) * lead
+                    c.drawCentredString(0, dy - size * 0.3, t)
+                c.restoreState()
+
+        # ------------------------------------------------------------
+        # Columnas (9): categoria | codigo | texto | cantidad | 5 seriales
+        # ------------------------------------------------------------
+        base = [1.0, 1.9, 6.9, 1.5] + [1.92] * 5
+        esc = ancho_util / (sum(base) * cm)
+        anchos_col = [b * cm * esc for b in base]
+        ancho_cat = anchos_col[0]
+
+        def cabecera(titulo_bloque):
             filas = [
                 [
                     "",
                     Paragraph(f"NUMERO PLANILLA<br/>{escape(str(e.codigo))}", st_sub),
-                    Paragraph(titulo_bloque, st_tit),
-                    "",
-                    "",
+                    Paragraph(escape(titulo_bloque), st_tit),
+                    "", "", "", "", "", "",
                 ],
                 [
+                    "",
                     Paragraph("TECNICO", st_sub),
                     Paragraph(nombre_tecnico, st_hdr),
                     "",
                     Paragraph(etiqueta_fecha, st_sub),
-                    Paragraph(fecha_txt, st_sub),
+                    Paragraph(fecha_txt, st_hdr),
+                    "", "", "",
                 ],
                 [
                     "",
@@ -3574,132 +3705,183 @@ class EntregaPdfView(RolRequeridoMixin, View):
                     Paragraph("TEXTO MATERIALES", st_sub),
                     Paragraph("CANTIDAD", st_sub),
                     Paragraph("SERIAL", st_sub),
+                    "", "", "", "",
                 ],
             ]
-
             estilos = [
-                ("GRID", (0, 0), (-1, 2), 0.8, colors.black),
-                ("BACKGROUND", (0, 0), (-1, 0), gris_hdr),
-                ("BACKGROUND", (0, 2), (-1, 2), gris_hdr),
-                ("SPAN", (2, 0), (4, 0)),
-                ("SPAN", (1, 1), (2, 1)),
+                ("GRID", (1, 0), (8, 2), 0.8, colors.black),
+                ("BACKGROUND", (1, 0), (8, 2), gris_hdr),
+                ("SPAN", (2, 0), (8, 0)),
+                ("SPAN", (2, 1), (3, 1)),
+                ("SPAN", (5, 1), (8, 1)),
+                ("SPAN", (4, 2), (8, 2)),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                ("TOPPADDING", (0, 0), (-1, -1), 2.3),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.3),
-                ("LEFTPADDING", (0, 0), (-1, -1), 4.0),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 4.0),
             ]
+            return filas, estilos
+
+        def construir_tabla(titulo_bloque, categorias, alto_fila, alto_hdr, centrar_texto):
+            filas, estilos = cabecera(titulo_bloque)
+            alturas = list(alto_hdr)
+            st_texto = st_txt_c if centrar_texto else st_txt_l
 
             fila_idx = 3
             for nombre_cat, items_cat in categorias:
-                inicio_cat = fila_idx
+                inicio = fila_idx
                 for cod, texto in items_cat:
-                    info = asignados.get(cod.upper(), {})
-                    cant = info.get("cantidad", "")
-                    serial_txt = ", ".join(info.get("seriales", []))
-                    estilo_fila = st_txt_b if cant else st_txt
+                    info = asignados.get(str(cod).strip().upper(), {})
+                    cantidad = info.get("cantidad", "")
+                    seriales = list(info.get("seriales", []))[:5]
+                    seriales += [""] * (5 - len(seriales))
 
                     filas.append([
                         "",
-                        Paragraph(escape(cod), estilo_fila),
-                        Paragraph(escape(texto), estilo_fila),
-                        Paragraph(str(cant) if cant else "", st_txt_b),
-                        Paragraph(escape(serial_txt), st_txt),
+                        Paragraph(escape(str(cod)), st_cod_b if cantidad else st_cod),
+                        Paragraph(escape(str(texto)), st_texto),
+                        Paragraph(escape(str(cantidad)) if cantidad else "", st_cant),
+                        *[Paragraph(escape(str(s)), st_ser) for s in seriales],
                     ])
-                    estilos.append(("GRID", (1, fila_idx), (4, fila_idx), 0.4, colors.black))
-                    estilos.append(("ALIGN", (1, fila_idx), (1, fila_idx), "CENTER"))
-                    estilos.append(("ALIGN", (3, fila_idx), (3, fila_idx), "CENTER"))
+                    alturas.append(alto_fila)
                     fila_idx += 1
 
-                fin_cat = fila_idx - 1
-                filas[inicio_cat][0] = Paragraph(nombre_cat, st_cat)
-                if fin_cat > inicio_cat:
-                    estilos.append(("SPAN", (0, inicio_cat), (0, fin_cat)))
-                estilos.append(("BOX", (0, inicio_cat), (0, fin_cat), 0.8, colors.black))
-                estilos.append(("BACKGROUND", (0, inicio_cat), (0, fin_cat), gris_cat))
-
-            if not es_derecho:
-                filas.append(["", "", "", "", ""])
-                filas.append([
-                    "",
-                    "",
-                    Paragraph("<b>FIRMA:</b> ______________________________________________________", st_hdr),
-                    "",
-                    "",
-                ])
-                estilos.append(("SPAN", (2, fila_idx + 1), (4, fila_idx + 1)))
-                estilos.append(("TOPPADDING", (2, fila_idx + 1), (4, fila_idx + 1), 6))
-            else:
-                texto_legal = (
-                    f"Yo <b>{nombre_tecnico or '_______________________________'}</b> "
-                    f"identificado con numero de cedula <b>{cedula_tecnico or '_______________'}</b> "
-                    "de la ciudad _________________ he recibido a partir de la fecha los elementos de trabajo "
-                    "consignados en este formato, asumiendo la responsabilidad sobre el uso y cuidado de las "
-                    "mismas, entiendo que estas son para uso exclusivo de las actividades dispuestas por "
-                    "<b>BSI COLOMBIA S.A.</b> Así mismo autorizo a que sea descontado el valor de los elementos "
-                    "de trabajo en caso de pérdida, robo o cuando se presente un daño en las mismas, siempre y "
-                    "cuando su causa no sea por defecto de fábrica."
+                fin = fila_idx - 1
+                n = fin - inicio + 1
+                filas[inicio][0] = TextoVertical(
+                    etiquetas_cat.get(nombre_cat, nombre_cat),
+                    ancho_cat,
+                    n * alto_fila,
                 )
-                filas.append([Paragraph(texto_legal, st_legal), "", "", "", ""])
-                estilos.append(("SPAN", (0, fila_idx), (4, fila_idx)))
-                estilos.append(("BOX", (0, fila_idx), (4, fila_idx + 4), 0.8, colors.black))
-                estilos.append(("TOPPADDING", (0, fila_idx), (4, fila_idx), 5))
-                estilos.append(("BOTTOMPADDING", (0, fila_idx), (4, fila_idx), 5))
-
-                filas.append([
-                    "",
-                    Paragraph("<b>FIRMA:</b>", st_hdr),
-                    Paragraph("__________________________________________________________", st_txt),
-                    "",
-                    "",
+                if n > 1:
+                    estilos.append(("SPAN", (0, inicio), (0, fin)))
+                estilos.extend([
+                    ("BOX", (0, inicio), (0, fin), 0.8, colors.black),
+                    ("BACKGROUND", (0, inicio), (0, fin), gris_cat),
+                    # Linea gruesa entre categorias
+                    ("LINEBELOW", (0, fin), (8, fin), 0.9, colors.black),
                 ])
-                estilos.append(("SPAN", (2, fila_idx + 1), (4, fila_idx + 1)))
-                estilos.append(("TOPPADDING", (0, fila_idx + 1), (4, fila_idx + 1), 6))
 
-                filas.append([
-                    "",
-                    Paragraph("<b>NOMBRE DE QUIEN ASIGNA:</b>", st_txt_b),
-                    Paragraph(nombre_asigna or "____________________________________", st_txt),
-                    Paragraph("<b>NOMBRE DE QUIEN ASIGNA:</b>", st_txt_b),
-                    Paragraph("_____________________________", st_txt),
-                ])
-                estilos.append(("TOPPADDING", (0, fila_idx + 2), (4, fila_idx + 2), 6))
+            # Cuadricula de los items
+            estilos.extend([
+                ("GRID", (1, 3), (8, -1), 0.5, colors.black),
+                ("VALIGN", (0, 3), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 1.5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 3),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+                ("LEFTPADDING", (0, 3), (0, -1), 0),
+                ("RIGHTPADDING", (0, 3), (0, -1), 0),
+                ("TOPPADDING", (0, 3), (0, -1), 0),
+                ("BOTTOMPADDING", (0, 3), (0, -1), 0),
+            ])
 
-                filas.append([
-                    "",
-                    Paragraph("<b>CARGO:</b>", st_txt_b),
-                    Paragraph("ALMACENISTA", st_txt),
-                    Paragraph("<b>CARGO:</b>", st_txt_b),
-                    Paragraph("_____________________________", st_txt),
-                ])
-                estilos.append(("TOPPADDING", (0, fila_idx + 3), (4, fila_idx + 3), 5))
+            t = Table(filas, colWidths=anchos_col, rowHeights=alturas, hAlign="CENTER")
+            t.setStyle(TableStyle(estilos))
+            return t
 
-                filas.append([
-                    "",
-                    Paragraph("<b>FIRMA:</b>", st_txt_b),
-                    Paragraph("____________________________________", st_txt),
-                    Paragraph("<b>FIRMA:</b>", st_txt_b),
-                    Paragraph("_____________________________", st_txt),
-                ])
-                estilos.append(("TOPPADDING", (0, fila_idx + 4), (4, fila_idx + 4), 6))
-                estilos.append(("BOTTOMPADDING", (0, fila_idx + 4), (4, fila_idx + 4), 6))
+        alto_hdr = [32, 20, 18]  # puntos
+        suma_hdr = sum(alto_hdr)
 
-            # Ancho total = 20.59 cm (ocupa todo el ancho útil de Carta vertical)
-            anchos_col = [1.80 * cm, 2.30 * cm, 9.20 * cm, 1.90 * cm, 5.39 * cm]
-            tbl = Table(filas, colWidths=anchos_col)
-            tbl.setStyle(TableStyle(estilos))
-            return tbl
-
-        # Página 1 (Frente): Materiales | Página 2 (Respaldo): Accesorios
-        tabla_izq = construir_tabla_bloque(
-            titulo_izq, EntregaExcelView.BLOQUE_IZQUIERDO, es_derecho=False
-        )
-        tabla_der = construir_tabla_bloque(
-            titulo_der, EntregaExcelView.BLOQUE_DERECHO, es_derecho=True
+        # ------------------------------------------------------------
+        # HOJA 1: materiales -> llena toda la pagina
+        # ------------------------------------------------------------
+        n_izq = sum(len(i) for _, i in EntregaExcelView.BLOQUE_IZQUIERDO)
+        alto_fila_izq = min(18, (alto_util - suma_hdr) / n_izq)
+        tabla_izq = construir_tabla(
+            titulo_izq, EntregaExcelView.BLOQUE_IZQUIERDO,
+            alto_fila_izq, alto_hdr, centrar_texto=False,
         )
 
-        doc.build([tabla_izq, PageBreak(), tabla_der])
+        # ------------------------------------------------------------
+        # HOJA 2: accesorios + texto legal + firmas
+        # ------------------------------------------------------------
+        n_der = sum(len(i) for _, i in EntregaExcelView.BLOQUE_DERECHO)
+        h_legal = 2.6 * cm
+        h_firma_legal = 1.4 * cm
+        h_firmas_fila = 1.45 * cm
+        h_espacio = 14
+        fijo = (
+            suma_hdr + h_legal + h_firma_legal
+            + 3 * h_firmas_fila + 2 * h_espacio
+        )
+        alto_fila_der = min(17, (alto_util - fijo) / n_der)
+        tabla_der = construir_tabla(
+            titulo_der, EntregaExcelView.BLOQUE_DERECHO,
+            alto_fila_der, alto_hdr, centrar_texto=True,
+        )
+
+        # --- Caja de texto legal + firma de recibido ---
+        texto_legal = (
+            f"Yo <b>{nombre_tecnico or '_______________________________'}</b> "
+            f"identificado con numero de cedula "
+            f"<b>{cedula_tecnico or '_______________'}</b> "
+            "de la ciudad _________________ he recibido a partir de la fecha "
+            "los elementos de trabajo consignados en este formato, asumiendo "
+            "la responsabilidad sobre el uso y cuidado de las mismas, entiendo "
+            "que estas son para uso exclusivo de las actividades dispuestas por "
+            "<b>BSI COLOMBIA S.A.</b> Así mismo autorizo a que sea descontado "
+            "el valor de los elementos de trabajo en caso de pérdida, robo o "
+            "cuando se presente un daño en las mismas, siempre y cuando su "
+            "causa no sea por defecto de fábrica."
+        )
+        w = ancho_util
+        t_legal = Table(
+            [
+                [Paragraph(texto_legal, st_legal), "", "", ""],
+                ["", Paragraph("FIRMA:", st_lbl), "", ""],
+            ],
+            colWidths=[0.12 * w, 0.10 * w, 0.38 * w, 0.40 * w],
+            rowHeights=[h_legal, h_firma_legal],
+            hAlign="CENTER",
+        )
+        t_legal.setStyle(TableStyle([
+            ("SPAN", (0, 0), (3, 0)),
+            ("BOX", (0, 0), (-1, -1), 1, colors.black),
+            ("VALIGN", (0, 0), (3, 0), "TOP"),
+            ("VALIGN", (0, 1), (-1, 1), "BOTTOM"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+            ("TOPPADDING", (0, 0), (-1, 0), 8),
+            ("BOTTOMPADDING", (0, 1), (-1, 1), 8),
+            ("LINEBELOW", (2, 1), (2, 1), 0.7, colors.black),
+        ]))
+
+        # --- Caja de nombres / cargos / firmas ---
+        def lbl(t):
+            return Paragraph(t, st_lbl)
+
+        def val(t):
+            return Paragraph(t, st_val)
+
+        t_firmas = Table(
+            [
+                [lbl("NOMBRE DE QUIEN ASIGNA:"), val(nombre_asigna),
+                 lbl("NOMBRE DE QUIEN AUTORIZA:"), ""],
+                [lbl("CARGO:"), val(cargo_asigna), lbl("CARGO:"), ""],
+                [lbl("FIRMA:"), "", lbl("FIRMA:"), ""],
+            ],
+            colWidths=[0.22 * w, 0.27 * w, 0.22 * w, 0.29 * w],
+            rowHeights=[h_firmas_fila] * 3,
+            hAlign="CENTER",
+        )
+        t_firmas.setStyle(TableStyle([
+            ("BOX", (0, 0), (-1, -1), 1, colors.black),
+            ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ("LINEBELOW", (1, 0), (1, -1), 0.7, colors.black),
+            ("LINEBELOW", (3, 0), (3, -1), 0.7, colors.black),
+        ]))
+
+        doc.build([
+            tabla_izq,
+            PageBreak(),
+            tabla_der,
+            Spacer(1, h_espacio),
+            t_legal,
+            Spacer(1, h_espacio),
+            t_firmas,
+        ])
 
         response = HttpResponse(buf.getvalue(), content_type="application/pdf")
         response["Content-Disposition"] = f'inline; filename="{e.codigo}.pdf"'
@@ -3831,6 +4013,9 @@ class EntregaExcelView(RolRequeridoMixin, View):
         return datos
 
     def get(self, request, pk):
+        from io import BytesIO
+
+        from openpyxl import Workbook
         from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
         from openpyxl.worksheet.pagebreak import Break
 
@@ -3842,20 +4027,25 @@ class EntregaExcelView(RolRequeridoMixin, View):
         )
 
         es_devolucion = e.tipo == EntregaMaterial.Tipo.DEVOLUCION
+
         titulo_izq = (
             "DEVOLUCION DE MATERIAL A TECNICOS ATC"
-            if es_devolucion
-            else "ASIGNACION DE MATERIAL A TECNICOS ATC"
+            if es_devolucion else
+            "ASIGNACION DE MATERIAL A TECNICOS ATC"
         )
         titulo_der = (
             "DEVOLUCION DE ACCESORIOS A TECNICOS ATC"
-            if es_devolucion
-            else "ASIGNACION DE ACCESORIOS A TECNICOS ATC"
+            if es_devolucion else
+            "ASIGNACION DE ACCESORIOS A TECNICOS ATC"
         )
-        etiqueta_fecha = "FECHA DEVOLUCION" if es_devolucion else "FECHA ASIGNACION"
-        nombre_tecnico = str(_nombre(e.tecnico))
-        cedula_tecnico = str(_cedula(e.tecnico))
-        nombre_asigna = str(_nombre(e.entregado_por))
+        etiqueta_fecha = (
+            "FECHA DEVOLUCION" if es_devolucion
+            else "FECHA ASIGNACION"
+        )
+
+        nombre_tecnico = str(_nombre(e.tecnico) or "")
+        cedula_tecnico = str(_cedula(e.tecnico) or "")
+        nombre_asigna = str(_nombre(e.entregado_por) or "")
         fecha_txt = e.fecha.strftime("%d/%m/%Y")
 
         asignados = self._agrupar_items(e)
@@ -3863,206 +4053,395 @@ class EntregaExcelView(RolRequeridoMixin, View):
         wb = Workbook()
         ws = wb.active
         ws.title = "ASIG IMPRIMIR"
-        ws.views.sheetView[0].showGridLines = False
+        ws.sheet_view.showGridLines = False
 
         thin = Side(style="thin", color="000000")
-        med = Side(style="medium", color="000000")
-        borde_celda = Border(left=thin, right=thin, top=thin, bottom=thin)
-        borde_caja = Border(left=med, right=med, top=med, bottom=med)
+        medium = Side(style="medium", color="000000")
+
+        borde = Border(
+            left=thin, right=thin, top=thin, bottom=thin
+        )
+        borde_fuerte = Border(
+            left=medium, right=medium, top=medium, bottom=medium
+        )
 
         fill_gris = PatternFill("solid", fgColor="D9E1F2")
-        fill_cat = PatternFill("solid", fgColor="F2F4F8")
+        fill_categoria = PatternFill("solid", fgColor="F2F4F8")
 
-        f_titulo = Font(name="Calibri", size=18, bold=True)
-        f_sub = Font(name="Calibri", size=10, bold=True)
-        f_dato_hdr = Font(name="Calibri", size=11, bold=True)
-        f_cat = Font(name="Calibri", size=13, bold=True)
-        f_item = Font(name="Calibri", size=11, bold=False)
-        f_item_bold = Font(name="Calibri", size=11, bold=True)
-        f_legal = Font(name="Arial", size=11, bold=False)
-        f_firma = Font(name="Calibri", size=12, bold=True)
+        fuente_titulo = Font(name="Arial", size=11, bold=True)
+        fuente_sub = Font(name="Arial", size=7, bold=True)
+        fuente_encabezado = Font(name="Arial", size=7, bold=True)
+        fuente_item = Font(name="Arial", size=7)
+        fuente_item_bold = Font(name="Arial", size=7, bold=True)
+        fuente_categoria = Font(name="Arial", size=8, bold=True)
+        fuente_legal = Font(name="Arial", size=7)
+        fuente_firma = Font(name="Arial", size=8, bold=True)
 
-        def pintar_bloque_encabezado(col_ini, titulo_bloque):
-            ws.cell(2, col_ini + 1, f"NUMERO PLANILLA\n{e.codigo}").font = f_sub
-            ws.cell(2, col_ini + 1).alignment = Alignment(
-                horizontal="center", vertical="center", wrap_text=True
-            )
-            ws.merge_cells(start_row=2, start_column=col_ini + 2, end_row=2, end_column=col_ini + 8)
-            c_tit = ws.cell(2, col_ini + 2, titulo_bloque)
-            c_tit.font = f_titulo
-            c_tit.alignment = Alignment(horizontal="center", vertical="center")
+        alineacion_centro = Alignment(
+            horizontal="center",
+            vertical="center",
+            wrap_text=True,
+        )
 
-            for c in range(col_ini, col_ini + 9):
-                ws.cell(2, c).border = borde_caja
-                ws.cell(2, c).fill = fill_gris
+        def aplicar_bordes(fila, col_inicio=1, col_fin=9):
+            for col in range(col_inicio, col_fin + 1):
+                ws.cell(fila, col).border = borde
 
-            ws.cell(3, col_ini, "TECNICO").font = f_dato_hdr
-            ws.cell(3, col_ini).alignment = Alignment(horizontal="center", vertical="center")
-            ws.merge_cells(start_row=3, start_column=col_ini + 1, end_row=3, end_column=col_ini + 3)
-            ws.cell(3, col_ini + 1, nombre_tecnico).font = f_dato_hdr
-            ws.cell(3, col_ini + 1).alignment = Alignment(horizontal="left", vertical="center")
+        def combinar_si_corresponde(fila, col_inicio, col_fin):
+            if col_inicio < col_fin:
+                ws.merge_cells(
+                    start_row=fila,
+                    start_column=col_inicio,
+                    end_row=fila,
+                    end_column=col_fin,
+                )
 
-            ws.merge_cells(start_row=3, start_column=col_ini + 4, end_row=3, end_column=col_ini + 5)
-            ws.cell(3, col_ini + 4, etiqueta_fecha).font = f_dato_hdr
-            ws.cell(3, col_ini + 4).alignment = Alignment(horizontal="center", vertical="center")
+        def construir_bloque(fila_inicio, titulo, categorias, es_derecho=False):
+            """
+            Construye un bloque de 9 columnas:
+            Categoría | Código | Texto | Cantidad | Serial 1..5
+            """
 
-            ws.merge_cells(start_row=3, start_column=col_ini + 6, end_row=3, end_column=col_ini + 8)
-            ws.cell(3, col_ini + 6, fecha_txt).font = f_dato_hdr
-            ws.cell(3, col_ini + 6).alignment = Alignment(horizontal="center", vertical="center")
+            fila_titulo = fila_inicio
+            fila_datos = fila_inicio + 1
+            fila_encabezados = fila_inicio + 2
+            fila = fila_inicio + 3
 
-            for c in range(col_ini, col_ini + 9):
-                ws.cell(3, c).border = borde_caja
+            # -------------------------------------------------
+            # TÍTULO Y NÚMERO DE PLANILLA
+            # -------------------------------------------------
+            ws.cell(fila_titulo, 2, f"\n{e.codigo}")
+            ws.cell(fila_titulo, 2).font = fuente_sub
+            ws.cell(fila_titulo, 2).alignment = alineacion_centro
 
-            ws.cell(4, col_ini, "").border = borde_caja
-            ws.cell(4, col_ini + 1, "CODIGO MATERIAL").font = f_sub
-            ws.cell(4, col_ini + 2, "TEXTO MATERIALES").font = f_sub
-            ws.cell(4, col_ini + 3, "CANTIDAD").font = f_sub
-            ws.merge_cells(start_row=4, start_column=col_ini + 4, end_row=4, end_column=col_ini + 8)
-            ws.cell(4, col_ini + 4, "SERIAL").font = f_sub
+            combinar_si_corresponde(fila_titulo, 3, 9)
+            celda_titulo = ws.cell(fila_titulo, 3, titulo)
+            celda_titulo.font = fuente_titulo
+            celda_titulo.alignment = alineacion_centro
 
-            for c in range(col_ini, col_ini + 9):
-                cel = ws.cell(4, c)
-                cel.border = borde_caja
-                cel.fill = fill_gris
-                cel.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            for col in range(1, 10):
+                celda = ws.cell(fila_titulo, col)
+                celda.fill = fill_gris
+                celda.border = borde_fuerte
+                celda.alignment = alineacion_centro
 
-        def pintar_filas_materiales(col_ini, categorias):
-            fila = 5
+            # -------------------------------------------------
+            # TÉCNICO Y FECHA
+            # -------------------------------------------------
+            ws.cell(fila_datos, 1, "TECNICO")
+            ws.cell(fila_datos, 1).font = fuente_sub
+            ws.cell(fila_datos, 1).alignment = alineacion_centro
+
+            combinar_si_corresponde(fila_datos, 2, 4)
+            ws.cell(fila_datos, 2, nombre_tecnico)
+            ws.cell(fila_datos, 2).font = fuente_encabezado
+            ws.cell(fila_datos, 2).alignment = alineacion_centro
+
+            ws.cell(fila_datos, 5, etiqueta_fecha)
+            ws.cell(fila_datos, 5).font = fuente_sub
+            ws.cell(fila_datos, 5).alignment = alineacion_centro
+
+            combinar_si_corresponde(fila_datos, 6, 9)
+            ws.cell(fila_datos, 6, fecha_txt)
+            ws.cell(fila_datos, 6).font = fuente_encabezado
+            ws.cell(fila_datos, 6).alignment = alineacion_centro
+
+            for col in range(1, 10):
+                celda = ws.cell(fila_datos, col)
+                celda.fill = fill_gris
+                celda.border = borde_fuerte
+                celda.alignment = alineacion_centro
+
+            # -------------------------------------------------
+            # ENCABEZADOS DE COLUMNAS
+            # -------------------------------------------------
+            ws.cell(fila_encabezados, 1, "")
+            ws.cell(fila_encabezados, 2, "CODIGO MATERIAL")
+            ws.cell(fila_encabezados, 3, "TEXTO MATERIALES")
+            ws.cell(fila_encabezados, 4, "CANTIDAD")
+
+            combinar_si_corresponde(fila_encabezados, 5, 9)
+            ws.cell(fila_encabezados, 5, "SERIAL")
+
+            for col in range(1, 10):
+                celda = ws.cell(fila_encabezados, col)
+                celda.font = fuente_sub
+                celda.fill = fill_gris
+                celda.border = borde_fuerte
+                celda.alignment = alineacion_centro
+
+            # -------------------------------------------------
+            # MATERIALES Y CATEGORÍAS
+            # -------------------------------------------------
             for nombre_cat, items_cat in categorias:
-                fila_inicio_cat = fila
+                inicio_categoria = fila
+
                 for cod, texto in items_cat:
-                    info = asignados.get(cod.upper(), {})
-                    cant = info.get("cantidad", "")
-                    serial_txt = ", ".join(info.get("seriales", []))
+                    info = asignados.get(str(cod).strip().upper(), {})
+                    cantidad = info.get("cantidad", "")
 
-                    c_cod = ws.cell(fila, col_ini + 1, cod)
-                    c_txt = ws.cell(fila, col_ini + 2, texto)
-                    c_cnt = ws.cell(fila, col_ini + 3, cant if cant else None)
+                    seriales = list(info.get("seriales", []))[:5]
+                    seriales += [""] * (5 - len(seriales))
 
-                    ws.merge_cells(
-                        start_row=fila, start_column=col_ini + 4,
-                        end_row=fila, end_column=col_ini + 8,
+                    c_codigo = ws.cell(fila, 2, cod)
+                    c_texto = ws.cell(fila, 3, texto)
+                    c_cantidad = ws.cell(
+                        fila, 4, cantidad if cantidad else None
                     )
-                    c_ser = ws.cell(fila, col_ini + 4, serial_txt or None)
 
-                    c_cod.font = f_item_bold if cant else f_item
-                    c_txt.font = f_item_bold if cant else f_item
-                    c_cnt.font = f_item_bold
-                    c_ser.font = f_item
+                    c_codigo.font = fuente_item_bold if cantidad else fuente_item
+                    c_texto.font = fuente_item
+                    c_cantidad.font = fuente_item_bold
 
-                    c_cod.alignment = Alignment(horizontal="center", vertical="center")
-                    c_txt.alignment = Alignment(horizontal="left", vertical="center")
-                    c_cnt.alignment = Alignment(horizontal="center", vertical="center")
-                    c_ser.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+                    c_codigo.alignment = alineacion_centro
+                    c_texto.alignment = Alignment(
+                        horizontal="left",
+                        vertical="center",
+                        wrap_text=True,
+                    )
+                    c_cantidad.alignment = alineacion_centro
 
-                    for c in range(col_ini + 1, col_ini + 9):
-                        ws.cell(fila, c).border = borde_celda
+                    # Cinco columnas independientes para seriales.
+                    for indice, serial in enumerate(seriales):
+                        celda = ws.cell(fila, 5 + indice, serial or None)
+                        celda.font = fuente_item
+                        celda.alignment = alineacion_centro
 
-                    ws.row_dimensions[fila].height = 24
+                    for col in range(2, 10):
+                        ws.cell(fila, col).border = borde
+
+                    ws.row_dimensions[fila].height = 14
                     fila += 1
 
-                fila_fin_cat = fila - 1
-                if fila_fin_cat > fila_inicio_cat:
-                    ws.merge_cells(
-                        start_row=fila_inicio_cat, start_column=col_ini,
-                        end_row=fila_fin_cat, end_column=col_ini,
+                fin_categoria = fila - 1
+
+                if fin_categoria >= inicio_categoria:
+                    if fin_categoria > inicio_categoria:
+                        ws.merge_cells(
+                            start_row=inicio_categoria,
+                            start_column=1,
+                            end_row=fin_categoria,
+                            end_column=1,
+                        )
+
+                    celda_categoria = ws.cell(
+                        inicio_categoria, 1, nombre_cat
                     )
-                c_cat = ws.cell(fila_inicio_cat, col_ini, nombre_cat)
-                c_cat.font = f_cat
-                rotacion = 0 if len(nombre_cat) <= 2 else 90
-                c_cat.alignment = Alignment(
-                    horizontal="center", vertical="center",
-                    textRotation=rotacion, wrap_text=True,
-                )
-                for r_cat in range(fila_inicio_cat, fila_fin_cat + 1):
-                    ws.cell(r_cat, col_ini).border = borde_caja
-                    ws.cell(r_cat, col_ini).fill = fill_cat
+                    celda_categoria.font = fuente_categoria
+                    celda_categoria.fill = fill_categoria
+                    celda_categoria.alignment = Alignment(
+                        horizontal="center",
+                        vertical="center",
+                        textRotation=90,
+                        wrap_text=True,
+                    )
+
+                    for r in range(inicio_categoria, fin_categoria + 1):
+                        ws.cell(r, 1).fill = fill_categoria
+                        ws.cell(r, 1).border = borde_fuerte
+
+            # -------------------------------------------------
+            # FIRMA DE LA PRIMERA PÁGINA
+            # -------------------------------------------------
+            if not es_derecho:
+                fila += 1
+                ws.cell(fila, 3, "FIRMA:")
+                ws.cell(fila, 3).font = fuente_firma
+                ws.cell(fila, 3).alignment = alineacion_centro
+
+                combinar_si_corresponde(fila, 4, 9)
+                ws.cell(
+                    fila, 4,
+                    "____________________________________________",
+                ).font = fuente_item
+                ws.cell(fila, 4).alignment = alineacion_centro
+                ws.row_dimensions[fila].height = 27
+
+                return fila
+
+            # -------------------------------------------------
+            # TEXTO LEGAL DE LA SEGUNDA PÁGINA
+            # -------------------------------------------------
+            fila += 2
+            fila_legal_inicio = fila
+            fila_legal_fin = fila + 3
+
+            combinar_si_corresponde(
+                fila_legal_inicio, 1, 9
+            )
+
+            texto_legal = (
+                f"Yo {nombre_tecnico or '_______________________________'} "
+                f"identificado con numero de cedula "
+                f"{cedula_tecnico or '_______________'} "
+                "de la ciudad _________________ he recibido a partir de la fecha "
+                "los elementos de trabajo consignados en este formato, asumiendo "
+                "la responsabilidad sobre el uso y cuidado de las mismas, entiendo "
+                "que estas son para uso exclusivo de las actividades dispuestas por "
+                "BSI COLOMBIA S.A. Así mismo autorizo a que sea descontado el valor "
+                "de los elementos de trabajo en caso de pérdida, robo o cuando se "
+                "presente un daño en las mismas, siempre y cuando su causa no sea "
+                "por defecto de fábrica."
+            )
+
+            celda_legal = ws.cell(fila_legal_inicio, 1, texto_legal)
+            celda_legal.font = fuente_legal
+            celda_legal.alignment = Alignment(
+                horizontal="justify",
+                vertical="center",
+                wrap_text=True,
+            )
+
+            for r in range(fila_legal_inicio, fila_legal_fin + 1):
+                ws.row_dimensions[r].height = 16
+                for col in range(1, 10):
+                    celda = ws.cell(r, col)
+                    celda.border = Border(
+                        left=medium if col == 1 else Side(style=None),
+                        right=medium if col == 9 else Side(style=None),
+                        top=medium if r == fila_legal_inicio else Side(style=None),
+                        bottom=medium if r == fila_legal_fin else Side(style=None),
+                    )
+
+            # -------------------------------------------------
+            # FIRMAS Y DATOS DE QUIEN ENTREGA
+            # -------------------------------------------------
+            fila = fila_legal_fin + 1
+
+            # Firma principal
+            ws.cell(fila, 2, "FIRMA:")
+            ws.cell(fila, 2).font = fuente_firma
+            combinar_si_corresponde(fila, 3, 5)
+            ws.cell(fila, 3, "____________________________")
+            ws.cell(fila, 3).alignment = alineacion_centro
+
+            ws.cell(fila, 6, "FIRMA:")
+            ws.cell(fila, 6).font = fuente_firma
+            combinar_si_corresponde(fila, 7, 9)
+            ws.cell(fila, 7, "____________________________")
+            ws.cell(fila, 7).alignment = alineacion_centro
+            ws.row_dimensions[fila].height = 28
+
+            fila += 2
+
+            # Nombre de quien asigna
+            ws.cell(fila, 2, "NOMBRE DE QUIEN ASIGNA:")
+            ws.cell(fila, 2).font = fuente_firma
+            combinar_si_corresponde(fila, 3, 5)
+            ws.cell(fila, 3, nombre_asigna)
+            ws.cell(fila, 3).font = fuente_item
+            ws.cell(fila, 3).alignment = alineacion_centro
+
+            ws.cell(fila, 6, "NOMBRE:")
+            ws.cell(fila, 6).font = fuente_firma
+            combinar_si_corresponde(fila, 7, 9)
+            ws.cell(fila, 7, "________________________")
+            ws.cell(fila, 7).alignment = alineacion_centro
+            ws.row_dimensions[fila].height = 24
+
+            fila += 1
+
+            # Cargo
+            ws.cell(fila, 2, "CARGO:")
+            ws.cell(fila, 2).font = fuente_firma
+            combinar_si_corresponde(fila, 3, 5)
+            ws.cell(fila, 3, "ALMACENISTA")
+            ws.cell(fila, 3).alignment = alineacion_centro
+
+            ws.cell(fila, 6, "CARGO:")
+            ws.cell(fila, 6).font = fuente_firma
+            combinar_si_corresponde(fila, 7, 9)
+            ws.cell(fila, 7, "________________________")
+            ws.cell(fila, 7).alignment = alineacion_centro
+            ws.row_dimensions[fila].height = 24
+
+            fila += 2
+
+            # Firmas finales
+            ws.cell(fila, 2, "FIRMA:")
+            ws.cell(fila, 2).font = fuente_firma
+            combinar_si_corresponde(fila, 3, 5)
+            ws.cell(fila, 3, "____________________________")
+            ws.cell(fila, 3).alignment = alineacion_centro
+
+            ws.cell(fila, 6, "FIRMA:")
+            ws.cell(fila, 6).font = fuente_firma
+            combinar_si_corresponde(fila, 7, 9)
+            ws.cell(fila, 7, "____________________________")
+            ws.cell(fila, 7).alignment = alineacion_centro
+            ws.row_dimensions[fila].height = 35
 
             return fila
 
-        pintar_bloque_encabezado(2, titulo_izq)
-        pintar_bloque_encabezado(12, titulo_der)
-
-        ws.row_dimensions[2].height = 34
-        ws.row_dimensions[3].height = 28
-        ws.row_dimensions[4].height = 28
-
-        pintar_filas_materiales(2, self.BLOQUE_IZQUIERDO)
-        pintar_filas_materiales(12, self.BLOQUE_DERECHO)
-
-        # Firma pie izquierdo (fila 53)
-        ws.cell(53, 4, "FIRMA:").font = f_firma
-        ws.merge_cells("E53:J53")
-        ws.cell(53, 5, "____________________________________________________").font = f_item
-        ws.row_dimensions[53].height = 24
-
-        # Cláusula legal y firmas en bloque derecho (filas 34 a 50)
-        ws.merge_cells("L34:T37")
-        texto_legal = (
-            f"Yo {nombre_tecnico or '_______________________________'} "
-            f"identificado con numero de cedula {cedula_tecnico or '_______________'} "
-            "de la ciudad _________________ he recibido a partir de la fecha los elementos de trabajo "
-            "consignados en este formato, asumiendo la responsabilidad sobre el uso y cuidado de las "
-            "mismas, entiendo que estas son para uso exclusivo de las actividades dispuestas por "
-            "BSI COLOMBIA S.A. Así mismo autorizo a que sea descontado el valor de los elementos de "
-            "trabajo en caso de pérdida, robo o cuando se presente un daño en las mismas, siempre y "
-            "cuando su causa no sea por defecto de fábrica."
-        )
-        c_legal = ws.cell(34, 12, texto_legal)
-        c_legal.font = f_legal
-        c_legal.alignment = Alignment(horizontal="justify", vertical="center", wrap_text=True)
-
-        ws.cell(38, 13, "FIRMA:").font = f_firma
-        ws.merge_cells("N38:T38")
-        ws.cell(38, 14, "____________________________________________________________").font = f_item
-
-        ws.cell(41, 13, "NOMBRE DE QUIEN ASIGNA:").font = f_firma
-        ws.cell(42, 14, nombre_asigna or "______________________________________").font = f_item_bold
-        ws.cell(43, 13, "CARGO:").font = f_firma
-        ws.cell(44, 14, "ALMACENISTA").font = f_item
-        ws.cell(46, 13, "FIRMA:").font = f_firma
-        ws.cell(49, 13, "_____________________________________________").font = f_item
-
-        ws.cell(41, 17, "NOMBRE DE QUIEN ASIGNA:").font = f_firma
-        ws.cell(42, 18, "_______________________________").font = f_item
-        ws.cell(43, 17, "CARGO:").font = f_firma
-        ws.cell(44, 18, "_______________________________").font = f_item
-        ws.cell(46, 17, "FIRMA:").font = f_firma
-        ws.cell(49, 17, "_______________________________________").font = f_item
-
-        for r in range(34, 51):
-            for c in range(12, 21):
-                cel = ws.cell(r, c)
-                cel.border = Border(
-                    left=med if c == 12 else None,
-                    right=med if c == 20 else None,
-                    top=med if r == 34 else None,
-                    bottom=med if r == 50 else None,
-                )
-
+        # -------------------------------------------------
+        # ANCHOS DE LAS NUEVE COLUMNAS
+        # -------------------------------------------------
         anchos = {
-            "A": 2, "B": 11, "C": 14, "D": 48, "E": 14,
-            "F": 12, "G": 12, "H": 12, "I": 12, "J": 12,
-            "K": 2,
-            "L": 14, "M": 15, "N": 40, "O": 14,
-            "P": 12, "Q": 12, "R": 12, "S": 12, "T": 12,
+            "A": 4.5,
+            "B": 13,
+            "C": 43,
+            "D": 10,
+            "E": 14,
+            "F": 14,
+            "G": 14,
+            "H": 14,
+            "I": 14,
         }
-        for col_let, w in anchos.items():
-            ws.column_dimensions[col_let].width = w
 
-        # Márgenes estrechos y 2 páginas lado a lado en tamaño Carta
-        ws.page_margins.left = 0.25
-        ws.page_margins.right = 0.25
+        for columna, ancho in anchos.items():
+            ws.column_dimensions[columna].width = ancho
+
+        # -------------------------------------------------
+        # PRIMERA PÁGINA: MATERIALES
+        # -------------------------------------------------
+        fin_izquierdo = construir_bloque(
+            2,
+            titulo_izq,
+            self.BLOQUE_IZQUIERDO,
+            es_derecho=False,
+        )
+
+        # Dejar espacio entre las dos planillas.
+        fila_inicio_derecho = fin_izquierdo + 3
+
+        # -------------------------------------------------
+        # SEGUNDA PÁGINA: ACCESORIOS Y TEXTO LEGAL
+        # -------------------------------------------------
+        fin_derecho = construir_bloque(
+            fila_inicio_derecho,
+            titulo_der,
+            self.BLOQUE_DERECHO,
+            es_derecho=True,
+        )
+
+        # -------------------------------------------------
+        # CONFIGURACIÓN DE IMPRESIÓN
+        # -------------------------------------------------
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+
+        ws.page_setup.orientation = ws.ORIENTATION_PORTRAIT
+        ws.page_setup.paperSize = ws.PAPERSIZE_LETTER
+        ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 0
+
+        ws.page_margins.left = 0.20
+        ws.page_margins.right = 0.20
         ws.page_margins.top = 0.25
         ws.page_margins.bottom = 0.25
-        ws.col_breaks.append(Break(id=11))
-        ws.print_area = "B2:T54"
-        ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
-        ws.page_setup.paperSize = ws.PAPERSIZE_LETTER
-        ws.sheet_properties.pageSetUpPr.fitToPage = True
-        ws.page_setup.fitToWidth = 2
-        ws.page_setup.fitToHeight = 1
+        ws.page_margins.header = 0.10
+        ws.page_margins.footer = 0.10
 
+        # Salto horizontal para que accesorios empiece en la página 2.
+        ws.row_breaks.append(Break(id=fila_inicio_derecho - 1))
+
+        ws.print_area = f"A2:I{fin_derecho}"
+        ws.sheet_properties.pageSetUpPr.autoPageBreaks = False
+        ws.print_options.horizontalCentered = True
+        ws.sheet_view.zoomScale = 85
+
+        # -------------------------------------------------
+        # RESPUESTA EXCEL
+        # -------------------------------------------------
         buf = BytesIO()
         wb.save(buf)
 
@@ -4073,7 +4452,9 @@ class EntregaExcelView(RolRequeridoMixin, View):
                 "spreadsheetml.sheet"
             ),
         )
-        response["Content-Disposition"] = f'attachment; filename="{e.codigo}.xlsx"'
+        response["Content-Disposition"] = (
+            f'attachment; filename="{e.codigo}.xlsx"'
+        )
         return response
 
 
@@ -4876,6 +5257,7 @@ class AsignarOdsView(RolRequeridoMixin, View):
         op.numero_orden = nueva
         op.save(update_fields=campos)
         invalidar_burbuja_sin_ods()
+        services_sap.reconciliar_ordenes_seguro(anterior, nueva)
 
         registrar(
             request, RegistroActividad.Accion.ODS_ASIGNADA, nueva,

@@ -88,36 +88,32 @@ def inconsistencias_burbuja(request):
         }
     }
 
-# ------------------------------------------------------------------
-# 2) Instalación: CICB vs SAP
-# ------------------------------------------------------------------
+CLAVE_SAP = "burbuja_sap_v2"      # cambia la clave para limpiar el caché viejo
+
+
 def _calcular_sap():
-    # Imports locales para evitar importaciones circulares al arrancar Django
     from operaciones import services_sap
-    from operaciones.models import RegistroSAP
+    from operaciones.models import CargaSAP, RegistroSAP
 
     E = RegistroSAP.Estado
+    ultima = CargaSAP.objects.order_by("-fecha", "-pk").first()
 
-    # Mismos criterios que la pantalla "Conciliación CICB vs SAP"
-    pendientes = services_sap.instalados_sin_sap()
-    n_pend = pendientes.count() if hasattr(pendientes, "query") else len(pendientes)
+    if not ultima:
+        return {"pendientes": 0, "ok": 0, "error": 0, "total": 0,
+                "destino": "", "sin_carga": True, "hay_datos": True}
 
     datos = {
-        "pendientes": n_pend,
-        "ok": RegistroSAP.objects.filter(estado=E.OK).count(),
-        "error": RegistroSAP.objects.filter(estado=E.ERROR, vigente=True).count(),
+        "carga": ultima.pk,
+        "fecha": ultima.fecha,
+        "pendientes": services_sap.instalados_sin_sap().count(),
+        "ok": ultima.registros.filter(estado=E.OK).count(),
+        "error": ultima.registros.filter(estado=E.ERROR).count(),
+        "sin_carga": False,
+        "hay_datos": True,
     }
     datos["total"] = datos["pendientes"] + datos["error"]
-
-    # A dónde lleva el botón: lo más urgente primero
-    if datos["error"]:
-        datos["destino"] = "ERROR"
-    elif datos["pendientes"]:
-        datos["destino"] = "PENDIENTE"
-    else:
-        datos["destino"] = ""
-
-    datos["hay_datos"] = any((datos["pendientes"], datos["ok"], datos["error"]))
+    datos["destino"] = ("ERROR" if datos["error"]
+                        else "PENDIENTE" if datos["pendientes"] else "")
     return datos
 
 
@@ -125,7 +121,6 @@ def sap_burbuja(request):
     if not _puede_ver(getattr(request, "user", None)):
         return {}
 
-    # Ya está viendo la conciliación SAP: no hace falta la burbuja.
     match = getattr(request, "resolver_match", None)
     if match and match.url_name == "conciliacion_sap":
         return {}
@@ -133,13 +128,12 @@ def sap_burbuja(request):
     try:
         datos = cache.get_or_set(CLAVE_SAP, _calcular_sap, SEGUNDOS_CACHE)
     except Exception:
-        # Un error en la burbuja nunca debe tumbar una página
         log.exception("No se pudo calcular la burbuja de instalación SAP")
-        return {}
+        # La burbuja NO desaparece: se muestra en estado de falla
+        datos = {"pendientes": 0, "ok": 0, "error": 0, "total": 0,
+                 "destino": "", "sin_carga": False, "falla": True, "hay_datos": True}
 
-    return {"burbuja_sap": datos} if datos["hay_datos"] else {}
-
-
+    return {"burbuja_sap": datos}
 # ------------------------------------------------------------------
 # 3) Almacén: inventario cargado vs sistema
 # ------------------------------------------------------------------

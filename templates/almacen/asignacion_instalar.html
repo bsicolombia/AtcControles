@@ -193,8 +193,8 @@ django
             <select id="sel-producto">
               <option value="">Seleccione material…</option>
               {% for p in pend_cantidad %}
-                <option value="{{ p.id }}">
-                  {{ p.nombre }}{% if p.pendiente %} · asignado: {{ p.pendiente }}{% else %} · sin asignar{% endif %}
+                <option value="{{ p.id }}" data-codigo="{{ p.codigo }}">
+                  {% if p.codigo %}{{ p.codigo }} · {% endif %}{{ p.nombre }}{% if p.pendiente %} · asignado: {{ p.pendiente }}{% else %} · sin asignar{% endif %}
                 </option>
               {% endfor %}
             </select>
@@ -481,20 +481,7 @@ django
             return;
         }
 
-        var t = document.createElement("div");
-        t.textContent = "Pendiente por instalar:";
-        box.appendChild(t);
-
-        conPend.forEach(function (p) {
-            var s = document.createElement("span");
-            var d = Math.max(disponible(p.id), 0);
-
-            s.textContent = p.nombre + ": " + d;
-
-            if (!d) s.className = "cero";
-
-            box.appendChild(s);
-        });
+        
     }
 
     /* ================= TIPO + ESTADO ================= */

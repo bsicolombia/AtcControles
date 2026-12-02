@@ -472,11 +472,6 @@
                         </label>
 
                         <select name="carga" id="f-carga" class="form-select">
-                            <option value="todas"
-                                {% if carga_sel == "todas" %}selected{% endif %}>
-                                Todas las cargas
-                            </option>
-
                             {% for c in cargas %}
                                 <option value="{{ c.pk }}"
                                     {% if carga_sel == c.pk|stringformat:"s" %}selected{% endif %}>
@@ -569,18 +564,22 @@
             <a href="{% querystring estado='OK' page=None %}"
             class="resumen-item resumen-ok">
                 <span class="resumen-texto">
-                    <i class="bi bi-check-circle me-1"></i>
-                    Coinciden
+                    <i class="bi bi-check-circle me-1">
+
+                    </i> Órdenes que coinciden
                 </span>
+                    
                 <span class="resumen-numero">{{ n_ok }}</span>
             </a>
 
             <a href="{% querystring estado='ERROR' page=None %}"
             class="resumen-item resumen-error">
                 <span class="resumen-texto">
-                    <i class="bi bi-exclamation-circle me-1"></i>
-                    Diferencias
+                    <i class="bi bi-exclamation-circle me-1">
+
+                    </i> Órdenes con diferencias
                 </span>
+                    
                 <span class="resumen-numero">{{ n_error }}</span>
             </a>
 
@@ -601,116 +600,111 @@
 
     {% if not mostrar_pendientes %}
 
-    <!-- Tabla de conciliación SAP -->
+    <!-- Tabla de conciliación SAP: UNA FILA POR ORDEN -->
     <div class="panel mb-4">
         <div class="panel-heading d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div>
-                <h2 class="h6 fw-bold mb-1">Resultado De  Verificacionm De Material Instalado CICB vs Sap</h2>
+                <h2 class="h6 fw-bold mb-1">Resultado de verificación de material instalado CICB vs SAP</h2>
                 <p class="text-muted small mb-0">
-                    Registros SAP correctos y discrepancias que siguen vigentes.
+                    Cada orden con todos sus materiales. La orden es error si cualquiera de sus materiales falla.
                 </p>
             </div>
             <span class="badge text-bg-light border">
-                {{ page_obj.paginator.count }} registros
+                {{ page_obj.paginator.count }} órdenes
             </span>
         </div>
 
         <div class="table-responsive">
-            <table class="table table-hover align-middle text-center">
-                
-                
-            <thead>
-                <tr>
-                    <th rowspan="2">Validación SAP</th>
-                    <th rowspan="2">Material</th>
-
-                    <th colspan="3" class="group-five">
-                        CICB · Datos de instalación
-                    </th>
-
-                    <th colspan="3" class="group-sap">
-                        SAP · Datos reportados
-                    </th>
-
-                    <th rowspan="2">Resultado</th>
-                </tr>
-
-                <tr>
-                    <th class="five-head">Instalado</th>
-                    <th class="five-head">Orden</th>
-                    <th class="five-head">Cuenta contrato</th>
-
-                    <th class="sap-head">Identificador</th>
-                    <th class="sap-head">Orden</th>
-                    <th class="sap-head">Cuenta contrato</th>
-                </tr>
-            </thead>
-
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Orden</th>
+                        <th style="min-width:520px">
+                            <div class="d-flex">
+                                <span style="flex:2">Material</span>
+                                <span style="flex:1" class="text-center">CICB</span>
+                                <span style="flex:1" class="text-center">SAP</span>
+                                <span style="flex:3">Resultado</span>
+                            </div>
+                        </th>
+                        <th>Resultado de la orden</th>
+                    </tr>
+                </thead>
 
                 <tbody>
-                    {% for r in page_obj %}
-                    <tr class="{% if r.estado == 'OK' %}fila-correcta{% else %}fila-error{% endif %}">
-                        <td class="text-nowrap">
-                            <a class="table-link"
-                               href="{% url 'operaciones:carga_sap_detalle' r.carga_id %}">
-                                #{{ r.carga_id }}
-                            </a>
-                            <div class="small text-muted">Fila {{ r.fila }}</div>
+                {% for o in ordenes %}
+                    <tr class="{% if o.estado == 'ERROR' %}fila-error{% else %}fila-correcta{% endif %}">
+
+                        <!-- ORDEN -->
+                        <td class="text-start text-nowrap">
+                            <div class="fw-bold">{{ o.orden }}</div>
+                            <div class="small text-muted">Cuenta: {{ o.cuenta|default:"—" }}</div>
                             <div class="small text-muted">
-                                {{ r.carga.fecha|date:"d/m/Y H:i" }}
+                                {% if o.tecnico %}{{ o.tecnico.get_full_name|default:o.tecnico.username }}{% else %}—{% endif %}
                             </div>
+                            <div class="small text-muted">SAP: {{ o.fecha|default:"—" }}</div>
                         </td>
 
-                        <td class="text-start">
-                            <div class="fw-semibold">
-                                {% if r.producto %}
-                                    {{ r.producto.nombre_completo }}
-                                {% elif r.unidad_serializada %}
-                                    {{ r.unidad_serializada.producto.nombre_completo }}
-                                {% else %}
-                                    {{ r.codigo_producto|default:r.codigo_unidad|default:r.numero_serie|default:"Sin identificar" }}
-                                {% endif %}
-                            </div>
-                            <div class="small text-muted">
-                                {% if r.numero_serie %}
-                                    Serie: {{ r.numero_serie }}
-                                {% elif r.codigo_unidad %}
-                                    Código: {{ r.codigo_unidad }}
-                                {% elif r.codigo_producto %}
-                                    Código producto: {{ r.codigo_producto }}
-                                {% endif %}
-                            </div>
+                        <!-- MATERIALES -->
+                        <td class="p-0">
+                            <table class="table table-sm mb-0">
+                                {% for r in o.materiales %}
+                                <tr>
+                                    <td class="text-start" style="width:34%">
+                                        <div class="fw-semibold">
+                                            {% if r.producto %}{{ r.producto.nombre_completo }}{% else %}{{ r.codigo_producto|default:"Sin identificar" }}{% endif %}
+                                        </div>
+                                        <div class="small text-muted">Código: {{ r.codigo_producto|default:"—" }}</div>
+                                    </td>
+
+                                    <td class="text-center five-cell {% if r.estado == 'ERROR' and r.comparacion.cantidad %}valor-diferente{% endif %}"
+                                        style="width:15%">
+                                        {% if r.comparacion.cantidad %}{{ r.comparacion.cantidad.five|default:"0" }}{% else %}—{% endif %}
+                                    </td>
+
+                                    <td class="text-center sap-cell {% if r.estado == 'ERROR' and r.comparacion.cantidad %}valor-diferente{% endif %}"
+                                        style="width:15%">
+                                        {{ r.cantidad_sap_original|default:"—" }}
+                                    </td>
+
+                                    <td class="text-start">
+                                        {% if r.estado == "OK" %}
+                                            <span class="status-badge status-ok">Coincide</span>
+                                        {% else %}
+                                            <span class="status-badge status-error">{{ r.get_tipo_error_display|default:r.tipo_error }}</span>
+                                            <div class="diagnostic small mt-1">{{ r.diagnostico|default:r.error }}</div>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </table>
                         </td>
 
-                        {% include "operaciones/_sap_celdas.html" with r=r %}
-
+                        <!-- RESULTADO DE LA ORDEN -->
                         <td class="text-start">
-                            {% if r.estado == "OK" %}
-                                <span class="status-badge status-ok">
-                                    Coincide
-                                </span>
+                            {% if o.estado == "OK" %}
+                                <span class="status-badge status-ok">Orden conciliada</span>
                             {% else %}
                                 <span class="status-badge status-error">
-                                    {{ r.get_tipo_error_display|default:r.tipo_error }}
+                                    ERROR · {{ o.n_error }} de {{ o.materiales|length }} materiales
                                 </span>
-                                <div class="diagnostic small mt-2">
-                                    {{ r.diagnostico|default:r.error|default:"Se detectó una diferencia." }}
-                                </div>
+                                {% for t in o.tipos %}
+                                    <div class="small mt-2">
+                                        <b>{{ t.etiqueta }}</b>
+                                        <div class="text-muted">Qué hacer: {{ t.accion }}</div>
+                                    </div>
+                                {% endfor %}
                             {% endif %}
                         </td>
                     </tr>
-                    {% empty %}
+                {% empty %}
                     <tr>
-                        <td colspan="9" class="empty-state">
-                            <div class="fw-semibold mb-1">
-                                No hay registros para mostrar
-                            </div>
-                            <div class="small">
-                                Prueba con otros filtros o selecciona todas las cargas.
-                            </div>
+                        <td colspan="3" class="empty-state">
+                            <div class="fw-semibold mb-1">No hay órdenes para mostrar</div>
+                            <div class="small">Pruebe con otros filtros.</div>
                         </td>
                     </tr>
-                    {% endfor %}
+                {% endfor %}
                 </tbody>
             </table>
         </div>
@@ -720,33 +714,19 @@
             <div class="small text-muted">
                 Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}
             </div>
-
             <nav aria-label="Paginación de conciliación">
                 <ul class="pagination pagination-sm mb-0">
                     {% if page_obj.has_previous %}
-                    <li class="page-item">
-                        <a class="page-link"
-                           href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">
-                            Anterior
-                        </a>
-                    </li>
+                    <li class="page-item"><a class="page-link"
+                        href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Anterior</a></li>
                     {% else %}
-                    <li class="page-item disabled">
-                        <span class="page-link">Anterior</span>
-                    </li>
+                    <li class="page-item disabled"><span class="page-link">Anterior</span></li>
                     {% endif %}
-
                     {% if page_obj.has_next %}
-                    <li class="page-item">
-                        <a class="page-link"
-                           href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.next_page_number }}">
-                            Siguiente
-                        </a>
-                    </li>
+                    <li class="page-item"><a class="page-link"
+                        href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Siguiente</a></li>
                     {% else %}
-                    <li class="page-item disabled">
-                        <span class="page-link">Siguiente</span>
-                    </li>
+                    <li class="page-item disabled"><span class="page-link">Siguiente</span></li>
                     {% endif %}
                 </ul>
             </nav>
@@ -820,7 +800,7 @@
 
                         <td>
                             {% if a.operacion_id %}
-                                {{ a.operacion.get_tipo_operacion_display }}
+                                {{ a.operacion.tipo_operacion }}
                             {% else %}
                                 —
                             {% endif %}

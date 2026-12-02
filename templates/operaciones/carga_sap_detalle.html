@@ -1,159 +1,1202 @@
 {% extends "base.html" %}
 {% load sap_extras %}
+
 {% block titulo %}Carga SAP #{{ carga.pk }}{% endblock %}
 
 {% block contenido %}
-<div class="container-fluid py-4">
-    <div class="d-flex justify-content-between flex-wrap gap-2 mb-3">
-        <div>
-            <h1 class="h3">Carga SAP #{{ carga.pk }}</h1>
-            <p class="text-muted mb-0">
-                {{ carga.fecha|date:"d/m/Y H:i" }} · {{ carga.usuario|default:"—" }} ·
-                {% if carga.archivo %}{{ carga.archivo.name }}{% endif %}
-            </p>
-        </div>
-        <div class="d-flex gap-2 align-self-start">
-            <a class="btn btn-outline-primary" href="{% url 'operaciones:conciliacion_sap' %}?carga={{ carga.pk }}">Ver CICB vs SAP</a>
-            <a class="btn btn-outline-secondary" href="{% url 'operaciones:carga_sap_historial' %}">Historial</a>
+
+<style>
+/* =====================================================
+   VARIABLES Y BASE
+===================================================== */
+.sap-detail {
+    --sap-ink: #0f172a;
+    --sap-text: #334155;
+    --sap-muted: #64748b;
+    --sap-line: #e2e8f0;
+    --sap-soft: #f8fafc;
+    --sap-blue: #1e40af;
+    --sap-ok: #16a34a;
+    --sap-ok-bg: #f0fdf4;
+    --sap-err: #dc2626;
+    --sap-err-bg: #fef2f2;
+    --sap-neto: #0284c7;
+    --sap-neto-bg: #f0f9ff;
+    --sap-warn: #d97706;
+    --sap-warn-bg: #fffbeb;
+
+    font-size: .82rem;
+    color: var(--sap-text);
+}
+
+.sap-detail .card {
+    border: 1px solid var(--sap-line);
+    border-radius: 12px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
+}
+
+.sap-section-title {
+    font-size: .9rem;
+    font-weight: 750;
+    color: #1e293b;
+    margin: 0;
+}
+
+.sap-section-sub {
+    font-size: .70rem;
+    color: var(--sap-muted);
+    margin-top: 2px;
+}
+
+/* =====================================================
+   ENCABEZADO
+===================================================== */
+.sap-header {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(120deg, #172554, #1e40af 65%, #2563eb);
+    color: #fff;
+    border-radius: 14px;
+    padding: 20px 22px;
+    margin-bottom: 16px;
+    box-shadow: 0 4px 14px rgba(30, 64, 175, .16);
+}
+
+.sap-header::after {
+    content: "";
+    position: absolute;
+    width: 210px;
+    height: 210px;
+    border: 27px solid rgba(255,255,255,.055);
+    border-radius: 50%;
+    right: 10%;
+    top: -125px;
+    pointer-events: none;
+}
+
+.sap-header-content,
+.sap-actions { position: relative; z-index: 1; }
+
+.sap-header-top { display: flex; align-items: center; gap: 12px; }
+
+.sap-header-icon {
+    width: 46px; height: 46px; flex-shrink: 0;
+    border-radius: 11px;
+    background: rgba(255,255,255,.14);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.5rem;
+}
+
+.sap-header h1 {
+    font-size: 1.35rem; font-weight: 750;
+    letter-spacing: -.35px; margin: 0;
+}
+
+.sap-header-subtitle { font-size: .76rem; color: #dbeafe; margin-top: 4px; }
+
+.sap-header-info {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 9px;
+    margin-top: 18px;
+}
+
+.sap-header-item {
+    min-width: 0;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: rgba(255,255,255,.10);
+    border: 1px solid rgba(255,255,255,.14);
+}
+
+.sap-header-item .info-label {
+    display: block; font-size: .63rem; color: #bfdbfe;
+    margin-bottom: 4px; text-transform: uppercase;
+    font-weight: 700; letter-spacing: .4px;
+}
+
+.sap-header-item .info-value {
+    display: block; color: #fff; font-size: .77rem;
+    font-weight: 650; overflow-wrap: anywhere;
+}
+
+.sap-actions { display: flex; gap: 7px; }
+.sap-actions .btn { font-size: .74rem; font-weight: 650; white-space: nowrap; }
+.sap-actions .btn-outline-primary { background: #fff; border-color: #fff; color: var(--sap-blue); }
+.sap-actions .btn-outline-primary:hover { background: #dbeafe; }
+.sap-actions .btn-outline-secondary { color: #fff; border-color: rgba(255,255,255,.45); }
+.sap-actions .btn-outline-secondary:hover { background: rgba(255,255,255,.15); color: #fff; }
+
+/* =====================================================
+   INDICADORES
+===================================================== */
+.sap-stats-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 6px;
+}
+
+.sap-stats-note {
+    font-size: .68rem;
+    color: var(--sap-muted);
+    margin: 0 2px 16px;
+}
+
+.sap-stat {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-decoration: none;
+    padding: 14px 16px;
+    background: #fff;
+    transition: .18s ease;
+    overflow: hidden;
+}
+
+.sap-stat::before {
+    content: "";
+    position: absolute; left: 0; top: 0; bottom: 0;
+    width: 4px;
+    background: var(--stat-color, #94a3b8);
+}
+
+.sap-stat:hover {
+    background: var(--sap-soft);
+    transform: translateY(-2px);
+    border-color: #bfdbfe;
+}
+
+.sap-stat.is-active {
+    border-color: var(--stat-color);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--stat-color) 22%, transparent);
+}
+
+.sap-stat-icon {
+    width: 40px; height: 40px; flex-shrink: 0;
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.2rem;
+    color: var(--stat-color);
+    background: color-mix(in srgb, var(--stat-color) 12%, white);
+}
+
+.sap-stat .label {
+    color: var(--sap-muted);
+    font-size: .70rem; font-weight: 650; line-height: 1.25;
+}
+
+.sap-stat .number {
+    font-size: 1.6rem; font-weight: 800;
+    line-height: 1.1; color: var(--sap-ink);
+}
+
+.sap-stat.s-total  { --stat-color: #334155; }
+.sap-stat.s-ok     { --stat-color: var(--sap-ok); }
+.sap-stat.s-error  { --stat-color: var(--sap-err); }
+.sap-stat.s-neto   { --stat-color: var(--sap-neto); }
+
+/* =====================================================
+   RESUMEN DE ERRORES
+===================================================== */
+.sap-error-card {
+    display: flex; flex-direction: column; justify-content: space-between;
+    height: 100%; min-height: 80px; padding: 10px 12px;
+    text-decoration: none; transition: .15s ease;
+    border-left: 3px solid var(--sap-err) !important;
+}
+
+.sap-error-card:hover {
+    background: #fff7f7;
+    border-color: #fecaca;
+    transform: translateY(-2px);
+}
+
+.sap-error-card.is-active {
+    background: var(--sap-err-bg);
+    border-color: #fca5a5;
+}
+
+.sap-error-card .error-label {
+    color: var(--sap-text); font-size: .71rem;
+    line-height: 1.3; font-weight: 600;
+}
+
+.sap-error-card .error-number {
+    color: var(--sap-err); font-size: 1.2rem; font-weight: 800;
+}
+
+/* =====================================================
+   ALERTAS DEL ARCHIVO
+===================================================== */
+.sap-alerts summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 8px;
+    padding: 12px 16px;
+}
+
+.sap-alerts summary::-webkit-details-marker { display: none; }
+
+.sap-alerts summary .chev { transition: transform .18s ease; color: var(--sap-muted); }
+.sap-alerts[open] summary .chev { transform: rotate(180deg); }
+.sap-alerts[open] summary { border-bottom: 1px solid var(--sap-line); }
+
+.sap-alerts-body {
+    padding: 12px 16px 16px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.sap-alert-item {
+    --al: var(--sap-muted);
+    --al-bg: #fff;
+    border: 1px solid var(--sap-line);
+    border-left: 4px solid var(--al);
+    border-radius: 9px;
+    background: var(--al-bg);
+    padding: 10px 12px;
+    min-width: 0;
+}
+
+.sap-alert-item.a-alta  { --al: var(--sap-err);  --al-bg: #fffafa; }
+.sap-alert-item.a-media { --al: var(--sap-warn); --al-bg: var(--sap-warn-bg); }
+.sap-alert-item.a-baja  { --al: var(--sap-neto); --al-bg: var(--sap-neto-bg); }
+
+.sap-alert-top {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; margin-bottom: 4px;
+}
+
+.sap-alert-title { font-weight: 750; color: var(--sap-ink); font-size: .76rem; }
+
+.sap-alert-sev {
+    font-size: .60rem; font-weight: 800; letter-spacing: .4px;
+    padding: 2px 7px; border-radius: 999px; color: #fff;
+    background: var(--al); white-space: nowrap;
+}
+
+.sap-alert-mat { font-size: .72rem; color: #475569; overflow-wrap: anywhere; }
+
+.sap-alert-meta {
+    font-size: .68rem; color: var(--sap-muted);
+    margin-top: 4px; overflow-wrap: anywhere;
+}
+
+.sap-alert-todo {
+    font-size: .68rem; color: var(--sap-text);
+    margin-top: 6px; padding-top: 6px;
+    border-top: 1px dashed var(--sap-line);
+}
+
+/* =====================================================
+   FILTROS
+===================================================== */
+.sap-filter-card { background: #fff; }
+
+.sap-filter-head {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 8px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--sap-line);
+    background: var(--sap-soft);
+    border-radius: 12px 12px 0 0;
+}
+
+.sap-filter-body { padding: 14px 16px 16px; }
+
+.sap-detail .form-label {
+    font-size: .70rem; font-weight: 700; margin-bottom: 4px;
+    color: #475569; text-transform: uppercase; letter-spacing: .3px;
+}
+
+.sap-detail .form-control,
+.sap-detail .form-select,
+.sap-detail .btn { font-size: .78rem; }
+
+.sap-detail .form-control,
+.sap-detail .form-select {
+    border-color: #cbd5e1;
+    border-radius: 8px;
+}
+
+.sap-detail .form-control:focus,
+.sap-detail .form-select:focus {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59,130,246,.15);
+}
+
+.sap-search-wrap { position: relative; }
+.sap-search-wrap i {
+    position: absolute; left: 11px; top: 50%;
+    transform: translateY(-50%); color: #94a3b8; pointer-events: none;
+}
+.sap-search-wrap .form-control { padding-left: 32px; }
+
+.sap-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+.sap-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: #eff6ff; color: #1d4ed8;
+    border: 1px solid #bfdbfe; border-radius: 999px;
+    padding: 3px 10px; font-size: .68rem; font-weight: 650;
+}
+
+/* =====================================================
+   LISTADO
+===================================================== */
+.sap-list-head {
+    display: flex; justify-content: space-between; align-items: center;
+    flex-wrap: wrap; gap: 8px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--sap-line);
+}
+
+.sap-legend {
+    display: flex; flex-wrap: wrap; gap: 12px;
+    padding: 8px 16px;
+    background: var(--sap-soft);
+    border-bottom: 1px solid var(--sap-line);
+    font-size: .68rem; color: var(--sap-muted);
+}
+
+.sap-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.sap-legend i.dot {
+    width: 10px; height: 10px; border-radius: 3px; display: inline-block;
+}
+
+.sap-table-scroll {
+    max-height: 680px;
+    overflow: auto;
+    position: relative;
+}
+
+.sap-table {
+    min-width: 860px;
+    width: 100%;
+    margin-bottom: 0;
+    font-size: .76rem;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.sap-table thead th {
+    position: sticky; top: 0; z-index: 5;
+    background: #1e293b;
+    color: #fff;
+    white-space: nowrap;
+    font-size: .70rem; font-weight: 700;
+    text-transform: uppercase; letter-spacing: .4px;
+    padding: 10px 12px;
+    border: 0;
+}
+
+.sap-table thead th.c-num { text-align: center; width: 90px; }
+.sap-table thead th.c-state { width: 260px; }
+.sap-table thead th.c-code { width: 210px; }
+
+/* ---- Bloque de cada orden ---- */
+.sap-order-group { border-bottom: 0; }
+
+.sap-order-group + .sap-order-group .sap-order-head td {
+    border-top: 10px solid #fff;   /* separación visual entre órdenes */
+}
+
+.sap-order-head td {
+    padding: 0 !important;
+    background: #fff;
+    border: 0;
+}
+
+.sap-order-bar {
+    display: flex; align-items: center; flex-wrap: wrap;
+    gap: 10px 18px;
+    padding: 10px 14px;
+    border: 1px solid var(--sap-line);
+    border-left: 5px solid var(--accent);
+    border-radius: 10px 10px 0 0;
+    background: var(--accent-bg);
+}
+
+.sap-order-group.g-ok {
+    --accent: var(--sap-ok);
+    --accent-bg: var(--sap-ok-bg);
+}
+
+.sap-order-group.g-error {
+    --accent: var(--sap-err);
+    --accent-bg: var(--sap-err-bg);
+}
+
+.sap-order-group.g-neto {
+    --accent: var(--sap-neto);
+    --accent-bg: var(--sap-neto-bg);
+}
+
+.sap-mat-row.m-neto td {
+    background: #f8fcff;
+}
+
+.sap-mat-row.m-neto:hover td {
+    background: var(--sap-neto-bg);
+}
+
+.sap-order-code {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: #fff; color: #1d4ed8;
+    border: 1px solid #bfdbfe; border-radius: 7px;
+    padding: 5px 10px;
+    font-size: .8rem; font-weight: 800; white-space: nowrap;
+}
+
+.sap-order-field { display: flex; flex-direction: column; min-width: 0; }
+
+.sap-order-field .k {
+    font-size: .60rem; font-weight: 700; color: var(--sap-muted);
+    text-transform: uppercase; letter-spacing: .4px;
+}
+
+.sap-order-field .v {
+    font-size: .76rem; font-weight: 650; color: var(--sap-ink);
+    overflow-wrap: anywhere;
+}
+
+.sap-order-field .v i { color: var(--sap-muted); margin-right: 4px; }
+
+.sap-order-result { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+.sap-order-result .badge { font-size: .70rem; padding: 6px 10px; }
+
+/* ---- Filas de materiales ---- */
+.sap-mat-row td {
+    padding: 8px 12px;
+    vertical-align: middle;
+    background: #fff;
+    border-bottom: 1px solid #eef2f7;
+}
+
+.sap-mat-row td:first-child {
+    border-left: 5px solid var(--accent);
+    padding-left: 22px;
+    position: relative;
+}
+
+.sap-mat-row td:last-child { border-right: 1px solid var(--sap-line); }
+
+.sap-mat-row td:first-child::before {
+    content: "";
+    position: absolute; left: 9px; top: 0; bottom: 50%;
+    width: 8px;
+    border-left: 2px solid #cbd5e1;
+    border-bottom: 2px solid #cbd5e1;
+    border-bottom-left-radius: 5px;
+}
+
+.sap-mat-row:hover td { background: var(--sap-soft); }
+
+.sap-mat-row.m-error td { background: #fffafa; }
+.sap-mat-row.m-error:hover td { background: var(--sap-err-bg); }
+.sap-mat-row.m-ign td { color: var(--sap-muted); }
+
+.sap-mat-code { font-weight: 750; color: var(--sap-ink); font-size: .76rem; }
+
+.sap-mat-name { color: #475569; font-size: .73rem; line-height: 1.3; overflow-wrap: anywhere; }
+
+.sap-quantity {
+    font-weight: 750; font-variant-numeric: tabular-nums;
+    text-align: center; white-space: nowrap; font-size: .8rem;
+}
+
+.sap-mat-diag { font-size: .68rem; color: var(--sap-muted); margin-top: 3px; line-height: 1.3; }
+
+.sap-mat-empty td {
+    padding: 14px; text-align: center; color: var(--sap-muted);
+    background: #fff;
+    border-left: 5px solid var(--accent);
+    border-right: 1px solid var(--sap-line);
+}
+
+/* ---- Pie de la orden: qué hacer ---- */
+.sap-order-foot td {
+    padding: 0 !important; border: 0; background: #fff;
+}
+
+.sap-order-actions {
+    padding: 9px 14px 11px;
+    border: 1px solid var(--sap-line);
+    border-top: 0;
+    border-left: 5px solid var(--accent);
+    border-radius: 0 0 10px 10px;
+    background: #fff;
+    font-size: .71rem;
+}
+
+.sap-order-actions .item + .item { margin-top: 6px; }
+.sap-order-actions strong { color: var(--sap-err); }
+.sap-order-actions .todo { color: var(--sap-muted); margin-top: 2px; }
+
+.sap-order-end {
+    height: 8px;
+    border: 1px solid var(--sap-line);
+    border-top: 0;
+    border-left: 5px solid var(--accent);
+    border-radius: 0 0 10px 10px;
+    background: #fff;
+}
+
+.sap-detail .badge { font-weight: 650; }
+
+/* =====================================================
+   RESPONSIVE
+===================================================== */
+@media (max-width: 991px) {
+    .sap-header-info { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sap-stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sap-alerts-body { grid-template-columns: 1fr; }
+    .sap-order-result { margin-left: 0; }
+}
+
+@media (max-width: 767px) {
+    .sap-header { padding: 15px; }
+    .sap-header h1 { font-size: 1.12rem; }
+    .sap-actions { width: 100%; }
+    .sap-actions .btn { flex: 1; }
+    .sap-stat { padding: 11px 12px; }
+    .sap-stat-icon { width: 34px; height: 34px; font-size: 1rem; }
+    .sap-stat .number { font-size: 1.3rem; }
+}
+
+@media (max-width: 400px) {
+    .sap-header-info { grid-template-columns: 1fr; }
+}
+</style>
+
+
+<div class="container-fluid py-3 sap-detail">
+
+    <!-- =================================================
+         ENCABEZADO DE LA CARGA
+    ================================================== -->
+    <div class="sap-header">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+
+            <div class="sap-header-content flex-grow-1">
+
+                <div class="sap-header-top">
+                    <div class="sap-header-icon">
+                        <i class="bi bi-database-check"></i>
+                    </div>
+                    <div>
+                        <h1>Detalle de carga SAP</h1>
+                        <div class="sap-header-subtitle">
+                            Seguimiento y conciliación de movimientos por orden de trabajo
+                        </div>
+                    </div>
+                </div>
+
+                <div class="sap-header-info">
+
+                    <div class="sap-header-item">
+                        <span class="info-label"><i class="bi bi-hash me-1"></i>Identificador</span>
+                        <span class="info-value">CARGA #{{ carga.pk }}</span>
+                    </div>
+
+                    <div class="sap-header-item">
+                        <span class="info-label"><i class="bi bi-calendar3 me-1"></i>Fecha de carga</span>
+                        <span class="info-value">{{ carga.fecha|date:"d/m/Y H:i" }}</span>
+                    </div>
+
+                    <div class="sap-header-item">
+                        <span class="info-label"><i class="bi bi-person-circle me-1"></i>Responsable</span>
+                        <span class="info-value">{{ carga.usuario|default:"No identificado" }}</span>
+                    </div>
+
+                    <div class="sap-header-item">
+                        <span class="info-label"><i class="bi bi-file-earmark-excel me-1"></i>Archivo procesado</span>
+                        <span class="info-value">
+                            {% if carga.archivo %}{{ carga.archivo.name }}{% else %}Sin archivo{% endif %}
+                        </span>
+                    </div>
+
+                </div>
+            </div>
+
+            <div class="sap-actions">
+                <a class="btn btn-outline-primary btn-sm"
+                   href="{% url 'operaciones:conciliacion_sap' %}?carga={{ carga.pk }}">
+                    <i class="bi bi-arrow-left-right me-1"></i>
+                    Ver CICB vs SAP
+                </a>
+                <a class="btn btn-outline-secondary btn-sm"
+                   href="{% url 'operaciones:carga_sap_historial' %}">
+                    <i class="bi bi-clock-history me-1"></i>
+                    Historial
+                </a>
+            </div>
+
         </div>
     </div>
 
-    <div class="row g-3 mb-4">
-        <div class="col-6 col-md-3"><div class="card card-body text-center">
-            <div class="text-muted small">Total filas</div><div class="fs-3 fw-bold">{{ carga.total_filas }}</div></div></div>
-        <div class="col-6 col-md-3"><a href="?estado=OK" class="text-decoration-none"><div class="card card-body text-center border-success">
-            <div class="text-muted small">Conciliados</div><div class="fs-3 fw-bold text-success">{{ carga.filas_ok }}</div></div></a></div>
-        <div class="col-6 col-md-3"><a href="?estado=ERROR" class="text-decoration-none"><div class="card card-body text-center border-danger">
-            <div class="text-muted small">Con errores</div><div class="fs-3 fw-bold text-danger">{{ carga.filas_error }}</div></div></a></div>
-        <div class="col-6 col-md-3"><a href="?estado=IGNORADO" class="text-decoration-none"><div class="card card-body text-center">
-            <div class="text-muted small">Ignorados</div><div class="fs-3 fw-bold text-secondary">{{ carga.filas_ignoradas }}</div></div></a></div>
+
+    <!-- =================================================
+         INDICADORES PRINCIPALES
+         (excluyentes: Conciliadas + Con error + Neto cero = Órdenes procesadas)
+    ================================================== -->
+    <div class="sap-stats-row">
+
+        <a href="{% url 'operaciones:carga_sap_detalle' carga.pk %}"
+           class="card sap-stat s-total {% if not estado_sel %}is-active{% endif %}">
+            <div class="sap-stat-icon"><i class="bi bi-diagram-3"></i></div>
+            <div>
+                <div class="label">Órdenes procesadas</div>
+                <div class="number">{{ n_ordenes }}</div>
+            </div>
+        </a>
+
+        <a href="?estado=OK"
+           class="card sap-stat s-ok {% if estado_sel == 'OK' %}is-active{% endif %}">
+            <div class="sap-stat-icon"><i class="bi bi-check-circle"></i></div>
+            <div>
+                <div class="label">Conciliadas</div>
+                <div class="number">{{ n_ordenes_ok }}</div>
+            </div>
+        </a>
+
+        <a href="?estado=ERROR"
+           class="card sap-stat s-error {% if estado_sel == 'ERROR' %}is-active{% endif %}">
+            <div class="sap-stat-icon"><i class="bi bi-exclamation-circle"></i></div>
+            <div>
+                <div class="label">Con error</div>
+                <div class="number">{{ n_ordenes_error }}</div>
+            </div>
+        </a>
+
+        <a href="?estado=NETO_CERO"
+           class="card sap-stat s-neto {% if estado_sel == 'NETO_CERO' %}is-active{% endif %}">
+            <div class="sap-stat-icon"><i class="bi bi-arrow-left-right"></i></div>
+            <div>
+                <div class="label">Neto cero</div>
+                <div class="number">{{ n_neto_cero|default:0 }}</div>
+            </div>
+        </a>
+
     </div>
 
-    {% if resumen_errores %}
-    <div class="card card-body mb-4">
-        <h2 class="h6">Errores por causa</h2>
-        <div>
-            {% for e in resumen_errores %}
-            <a class="badge text-bg-danger text-decoration-none me-1 mb-1 fs-6 fw-normal"
-               href="?estado=ERROR&tipo_error={{ e.codigo|urlencode }}">{{ e.label }} · {{ e.n }}</a>
-            {% endfor %}
-        </div>
-    </div>
-    {% endif %}
+    <p class="sap-stats-note">
+        <i class="bi bi-info-circle me-1"></i>
+        Cada orden se cuenta una sola vez: si tiene algún material con error va en
+        «Con error»; si no, y tiene algún material OK, en «Conciliadas»; si todos sus
+        materiales se compensan, en «Neto cero».
+    </p>
 
-    <form method="get" class="card card-body mb-4">
-        <div class="row g-3">
-            <div class="col-md-3"><label class="form-label">Estado</label>
-                <select name="estado" class="form-select">
-                    <option value="">Todos</option>
-                    <option value="OK" {% if estado_sel == "OK" %}selected{% endif %}>Conciliados</option>
-                    <option value="ERROR" {% if estado_sel == "ERROR" %}selected{% endif %}>Con error</option>
-                    <option value="IGNORADO" {% if estado_sel == "IGNORADO" %}selected{% endif %}>Ignorados</option>
-                </select></div>
-            <div class="col-md-4"><label class="form-label">Tipo de error</label>
-                <select name="tipo_error" class="form-select">
-                    <option value="">Todos</option>
-                    {% for e in resumen_errores %}
-                    <option value="{{ e.codigo }}" {% if tipo_error_sel == e.codigo %}selected{% endif %}>{{ e.label }} ({{ e.n }})</option>
-                    {% endfor %}
-                </select></div>
-            <div class="col-md-5"><label class="form-label">Buscar</label>
-                <input type="search" name="q" value="{{ q }}" class="form-control"
-                       placeholder="Orden, serie, cuenta, técnico, texto del error…"></div>
-            <div class="col-12 d-flex gap-2">
-                <button class="btn btn-primary">Filtrar</button>
-                <a class="btn btn-outline-secondary" href="{% url 'operaciones:carga_sap_detalle' carga.pk %}">Limpiar</a>
+    {% if not n_ordenes and not mostrando_neto_cero %}
+        <div class="alert alert-warning py-2 px-3 small mb-3">
+            <strong>
+                <i class="bi bi-exclamation-triangle me-1"></i>
+                Esta carga no cruzó ninguna orden.
+            </strong>
+            <div class="mt-1">
+                Verifica que el archivo contenga consumos con orden de los materiales
+                incluidos en la conciliación.
             </div>
         </div>
+    {% endif %}
+
+    {% if mostrando_neto_cero %}
+        <div class="alert alert-info py-2 px-3 small mb-3">
+            <strong>
+                <i class="bi bi-arrow-left-right me-1"></i>
+                Órdenes con neto cero
+            </strong>
+            <div class="mt-1">
+                Se muestran las órdenes cuyos movimientos de consumo y corrección
+                se compensan entre sí. El resultado neto en SAP es cero y CICB
+                tampoco tiene material instalado. Esto no representa un error por sí mismo.
+            </div>
+        </div>
+    {% endif %}
+
+
+    <!-- =================================================
+         ALERTAS DEL ARCHIVO (todo el MB51, aunque no cruce con CICB)
+    ================================================== -->
+    {% if alertas %}
+        <details class="card sap-alerts mb-3" {% if n_alertas_altas %}open{% endif %}>
+
+            <summary>
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-bell-fill text-warning"></i>
+                    <div>
+                        <h2 class="sap-section-title">
+                            Alertas del archivo
+                            <span class="badge text-bg-warning ms-1">{{ n_alertas }}</span>
+                            {% if n_alertas_altas %}
+                                <span class="badge text-bg-danger">{{ n_alertas_altas }} alta{{ n_alertas_altas|pluralize }}</span>
+                            {% endif %}
+                        </h2>
+                        <div class="sap-section-sub">
+                            Movimientos del MB51 que no se cruzan con CICB pero conviene revisar
+                            (ajustes 702/708, materiales fuera de alcance, consumos sin orden, traslados...).
+                        </div>
+                    </div>
+                </div>
+                <i class="bi bi-chevron-down chev"></i>
+            </summary>
+
+            <div class="sap-alerts-body">
+                {% for a in alertas %}
+                    <div class="sap-alert-item a-{{ a.severidad|lower }}">
+
+                        <div class="sap-alert-top">
+                            <span class="sap-alert-title">{{ a.etiqueta }}</span>
+                            <span class="sap-alert-sev">{{ a.severidad }}</span>
+                        </div>
+
+                        <div class="sap-alert-mat">
+                            <strong>{{ a.material }}</strong>
+                            {% if a.descripcion %}· {{ a.descripcion }}{% endif %}
+                        </div>
+
+                        <div class="sap-alert-meta">{{ a.texto }}</div>
+
+                        {% if a.ordenes %}
+                            <div class="sap-alert-meta">
+                                <i class="bi bi-clipboard2 me-1"></i>Órdenes: {{ a.ordenes|join:", " }}
+                            </div>
+                        {% endif %}
+
+                        {% if a.documentos %}
+                            <div class="sap-alert-meta">
+                                <i class="bi bi-file-text me-1"></i>Documentos: {{ a.documentos|join:", " }}
+                            </div>
+                        {% endif %}
+
+                        {% if a.usuarios %}
+                            <div class="sap-alert-meta">
+                                <i class="bi bi-person me-1"></i>Usuario SAP: {{ a.usuarios|join:", " }}
+                            </div>
+                        {% endif %}
+
+                        <div class="sap-alert-todo">
+                            <i class="bi bi-arrow-right-circle me-1"></i>{{ a.accion }}
+                        </div>
+
+                    </div>
+                {% endfor %}
+            </div>
+
+        </details>
+    {% endif %}
+
+
+    <!-- =================================================
+         RESUMEN DE ERRORES
+    ================================================== -->
+    {% if resumen_errores and not mostrando_neto_cero %}
+        <div class="card p-3 mb-3">
+
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                <div>
+                    <h2 class="sap-section-title">
+                        <i class="bi bi-exclamation-diamond text-danger me-1"></i>
+                        Resumen de errores por causa
+                    </h2>
+                    <div class="sap-section-sub">
+                        Identifica las causas que presentan inconsistencias
+                        (órdenes distintas por causa; una orden puede tener varias causas).
+                    </div>
+                </div>
+
+                <span class="sap-section-sub">
+                    <i class="bi bi-hand-index me-1"></i>
+                    Selecciona una causa para filtrar
+                </span>
+            </div>
+
+            <div class="row row-cols-2 row-cols-md-3 row-cols-xl-4 g-2">
+                {% for e in resumen_errores %}
+                    <div class="col">
+                        <a href="?estado=ERROR&tipo_error={{ e.codigo|urlencode }}"
+                           class="card sap-error-card {% if tipo_error_sel == e.codigo %}is-active{% endif %}">
+                            <div class="error-label">{{ e.label }}</div>
+                            <div class="d-flex justify-content-between align-items-center mt-2">
+                                <span class="error-number">{{ e.n }}</span>
+                                <span class="badge text-bg-danger">Ver detalles</span>
+                            </div>
+                        </a>
+                    </div>
+                {% endfor %}
+            </div>
+
+        </div>
+    {% endif %}
+
+
+    <!-- =================================================
+         FILTROS
+    ================================================== -->
+    <form method="get" class="card sap-filter-card mb-3">
+
+        <div class="sap-filter-head">
+            <div class="d-flex align-items-center gap-2">
+                <i class="bi bi-funnel-fill text-primary"></i>
+                <div>
+                    <h2 class="sap-section-title">Buscar y filtrar órdenes</h2>
+                    <div class="sap-section-sub">Combina estado, causa de error y texto libre.</div>
+                </div>
+            </div>
+
+            {% if estado_sel or tipo_error_sel or q %}
+                <div class="sap-chips">
+                    <span class="sap-section-sub me-1">Filtros activos:</span>
+                    {% if estado_sel %}
+                        <span class="sap-chip"><i class="bi bi-flag"></i>{{ estado_sel }}</span>
+                    {% endif %}
+                    {% if tipo_error_sel %}
+                        <span class="sap-chip"><i class="bi bi-bug"></i>{{ tipo_error_sel }}</span>
+                    {% endif %}
+                    {% if q %}
+                        <span class="sap-chip"><i class="bi bi-search"></i>{{ q }}</span>
+                    {% endif %}
+                </div>
+            {% endif %}
+        </div>
+
+        <div class="sap-filter-body">
+            <div class="row g-3 align-items-end">
+
+                <div class="col-12 col-sm-6 col-lg-2">
+                    <label class="form-label" for="f-estado">Estado</label>
+
+                    <select id="f-estado" name="estado" class="form-select form-select-sm">
+                        <option value="" {% if not estado_sel %}selected{% endif %}>
+                            Todos
+                        </option>
+
+                        <option value="OK" {% if estado_sel == "OK" %}selected{% endif %}>
+                            Conciliadas
+                        </option>
+
+                        <option value="ERROR" {% if estado_sel == "ERROR" %}selected{% endif %}>
+                            Con error
+                        </option>
+
+                        <option value="NETO_CERO" {% if estado_sel == "NETO_CERO" %}selected{% endif %}>
+                            Neto cero
+                        </option>
+                    </select>
+                </div>
+
+                <div class="col-12 col-sm-6 col-lg-3">
+                    <label class="form-label" for="f-tipo">Tipo de error</label>
+                    <select id="f-tipo" name="tipo_error"
+                            class="form-select form-select-sm"
+                           {% if mostrando_neto_cero %}disabled{% endif %}>
+                        <option value="">Todos</option>
+                        {% for e in resumen_errores %}
+                            <option value="{{ e.codigo }}" {% if tipo_error_sel == e.codigo %}selected{% endif %}>
+                                {{ e.label }} ({{ e.n }})
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-12 col-lg-4">
+                    <label class="form-label" for="f-q">Buscar</label>
+                    <div class="sap-search-wrap">
+                        <i class="bi bi-search"></i>
+                        <input id="f-q" type="search" name="q" value="{{ q }}"
+                               class="form-control form-control-sm"
+                               placeholder="Orden, material, cuenta, técnico o diagnóstico...">
+                    </div>
+                </div>
+
+                <div class="col-12 col-lg-3 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary btn-sm flex-fill">
+                        <i class="bi bi-funnel me-1"></i>Filtrar
+                    </button>
+                    <a class="btn btn-outline-secondary btn-sm flex-fill"
+                       href="{% url 'operaciones:carga_sap_detalle' carga.pk %}">
+                        <i class="bi bi-x-circle me-1"></i>Limpiar
+                    </a>
+                </div>
+
+            </div>
+        </div>
+
     </form>
 
-    <div class="table-responsive">
-    <table class="table table-bordered align-middle">
-        <thead class="table-dark">
-            <tr><th>Fila</th><th>Orden</th><th>Producto</th><th>Serie</th><th>Cuenta</th>
-                <th>Técnico</th><th style="min-width:340px">Resultado</th><th></th></tr>
-        </thead>
-        <tbody>
-        {% for r in page_obj %}
-            <tr>
-                <td>{{ r.fila }}</td>
-                <td>{{ r.numero_orden|default:"—" }}</td>
-                <td>{{ r.codigo_producto|default:"—" }}</td>
-                <td>{{ r.numero_serie|default:"—" }}</td>
-                <td>{{ r.cuenta_contrato|default:"—" }}</td>
-                
-                <td>
-                    {% if r.tecnico %}
-                        {{ r.tecnico.get_full_name|default:r.tecnico.username }}
-                    {% else %}
-                        —
-                    {% endif %}
-                </td>
 
-                <td>
-                    {% if r.estado == "OK" %}
-                        <span class="badge bg-success">Conciliado</span>
-                    {% elif r.estado == "IGNORADO" %}
-                        <span class="badge bg-secondary">Ignorado</span>
-                        <div class="small text-muted">{{ r.diagnostico }}</div>
-                    {% else %}
-                        {% with sev=r.tipo_error|sap_meta:"severidad" %}
-                        <span class="badge {% if sev == 'ALTA' %}bg-danger{% elif sev == 'MEDIA' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
-                            {{ r.tipo_error|sap_meta:"etiqueta" }}
-                        </span>
-                        {% endwith %}
-                        <div class="small mt-1">{{ r.diagnostico }}</div>
-                        <div class="small text-muted"><b>Qué hacer:</b> {{ r.tipo_error|sap_meta:"accion" }}</div>
-                        {% if r.resuelto %}
-                            <span class="badge bg-success mt-1">
-                                Resuelto en carga #{{ r.resuelto_en_id }} · {{ r.get_resuelto_por_display }}
-                            </span>
-                        {% elif r.vigente %}
-                            <span class="badge bg-dark mt-1">Vigente</span>
-                        {% endif %}
-                        
-                    {% endif %}
-                </td>
-                <td>
-                    {% if r.comparacion %}
-                    <button class="btn btn-sm btn-outline-secondary" type="button"
-                            data-bs-toggle="collapse" data-bs-target="#cmp{{ r.pk }}">CICB vs SAP</button>
-                    {% endif %}
-                </td>
-            </tr>
-            {% if r.comparacion %}
-            <tr class="collapse" id="cmp{{ r.pk }}">
-                <td colspan="8" class="bg-light">
-                    <table class="table table-sm table-bordered mb-0 w-auto">
-                        <thead><tr><th>Campo</th><th>CICB</th><th>SAP</th><th></th></tr></thead>
-                        <tbody>
-                        {% for campo, c in r.comparacion.items %}
-                            <tr class="{% if c.ok %}table-success{% else %}table-danger{% endif %}">
-                                <td>{{ c.label }}</td><td>{{ c.five|default:"—" }}</td>
-                                <td>{{ c.sap|default:"—" }}</td>
-                                <td>{% if c.ok %}✔{% else %}✘{% endif %}</td>
+    <!-- =================================================
+         LISTADO DE ÓRDENES (cada orden = un bloque)
+    ================================================== -->
+    <div class="card overflow-hidden">
+
+        <div class="sap-list-head">
+            <div>
+                <h2 class="sap-section-title">
+                    <i class="bi bi-list-ul text-primary me-1"></i>
+                    Detalle de órdenes
+                    {% if estado_sel == "OK" %}conciliadas
+                    {% elif estado_sel == "ERROR" %}con error
+                    {% elif estado_sel == "NETO_CERO" %}con neto cero{% endif %}
+                </h2>
+                <div class="sap-section-sub">
+                    Cada bloque es una orden; los materiales de abajo pertenecen a esa orden.
+                    Se muestran hasta 100 órdenes.
+                </div>
+            </div>
+
+            <span class="badge text-bg-light border text-secondary">
+                {{ ordenes|length }} orden{{ ordenes|length|pluralize:"es" }}
+            </span>
+        </div>
+
+        <div class="sap-legend">
+            <span>
+                <i class="dot" style="background:var(--sap-ok)"></i>
+                Conciliada
+            </span>
+
+            <span>
+                <i class="dot" style="background:var(--sap-err)"></i>
+                Con error
+            </span>
+
+            <span>
+                <i class="dot" style="background:var(--sap-neto)"></i>
+                Neto cero
+            </span>
+        </div>
+
+        <div class="sap-table-scroll">
+
+            <table class="sap-table">
+
+                <thead>
+                    <tr>
+                        <th class="c-code">Material</th>
+                        <th>Descripción</th>
+                        <th class="c-num">SAP</th>
+                        <th class="c-num">CICB</th>
+                        <th class="c-state">Estado del material</th>
+                    </tr>
+                </thead>
+
+                {% for o in ordenes %}
+
+                    <tbody class="sap-order-group
+                        {% if o.estado == 'ERROR' %}g-error
+                        {% elif o.estado == 'NETO_CERO' %}g-neto
+                        {% else %}g-ok{% endif %}">
+
+                        <!-- ===== CABECERA DE LA ORDEN ===== -->
+                        <tr class="sap-order-head">
+                            <td colspan="5">
+                                <div class="sap-order-bar">
+
+                                    <span class="sap-order-code">
+                                        <i class="bi bi-clipboard2-check"></i>
+                                        Orden {{ o.orden|default:"Sin orden" }}
+                                    </span>
+
+                                    <div class="sap-order-field">
+                                        <span class="k">Cuenta</span>
+                                        <span class="v">
+                                            <i class="bi bi-person-vcard"></i>{{ o.cuenta|default:"—" }}
+                                        </span>
+                                    </div>
+
+                                    <div class="sap-order-field">
+                                        <span class="k">Técnico responsable</span>
+                                        <span class="v">
+                                            <i class="bi bi-person-gear"></i>
+                                            {% if o.tecnico %}
+                                                {{ o.tecnico.get_full_name|default:o.tecnico.username }}
+                                            {% else %}
+                                                —
+                                            {% endif %}
+                                        </span>
+                                    </div>
+
+                                    <div class="sap-order-field">
+                                        <span class="k">Fecha SAP</span>
+                                        <span class="v">
+                                            <i class="bi bi-calendar-event"></i>{{ o.fecha|default:"—" }}
+                                        </span>
+                                    </div>
+
+                                    <div class="sap-order-field">
+                                        <span class="k">Materiales</span>
+                                        <span class="v">
+                                            <i class="bi bi-box-seam"></i>{{ o.materiales|length }}
+                                        </span>
+                                    </div>
+
+                                    <div class="sap-order-result">
+
+                                        {% if o.estado == "OK" %}
+
+                                            <span class="badge text-bg-success">
+                                                <i class="bi bi-check-circle me-1"></i>
+                                                Conciliada
+                                            </span>
+
+                                        {% elif o.estado == "NETO_CERO" %}
+
+                                            <span class="badge text-bg-info">
+                                                <i class="bi bi-arrow-left-right me-1"></i>
+                                                Neto cero
+                                            </span>
+
+                                        {% else %}
+
+                                            <span class="badge text-bg-danger">
+                                                <i class="bi bi-exclamation-circle me-1"></i>
+                                                ERROR · {{ o.n_error }} de {{ o.materiales|length }}
+                                            </span>
+
+                                        {% endif %}
+
+                                    </div>
+
+                                </div>
+                            </td>
+                        </tr>
+
+                        <!-- ===== MATERIALES DE ESTA ORDEN ===== -->
+                        {% for r in o.materiales %}
+
+                            <tr class="sap-mat-row
+                                {% if r.estado == 'ERROR' %}m-error
+                                {% elif r.estado == 'NETO_CERO' %}m-neto{% endif %}">
+
+                                <td>
+                                    <span class="sap-mat-code">{{ r.codigo_producto }}</span>
+                                </td>
+
+                                <td>
+                                    {% if r.producto %}
+                                        <div class="sap-mat-name">{{ r.producto.nombre_completo }}</div>
+                                    {% elif r.comparacion.descripcion %}
+                                        <div class="sap-mat-name">{{ r.comparacion.descripcion }}</div>
+                                    {% else %}
+                                        <span class="text-muted">—</span>
+                                    {% endif %}
+                                </td>
+
+                                <td class="sap-quantity">{{ r.cantidad_sap_original|default:"0" }}</td>
+
+                                <td class="sap-quantity">{{ r.comparacion.cantidad.five|default:"0" }}</td>
+
+                                <td>
+
+                                    {% if r.estado == "OK" %}
+
+                                        <span class="badge text-bg-success">
+                                            <i class="bi bi-check-circle me-1"></i>
+                                            OK
+                                        </span>
+
+                                    {% elif r.estado == "NETO_CERO" %}
+
+                                        <span class="badge text-bg-info">
+                                            <i class="bi bi-arrow-left-right me-1"></i>
+                                            Neto cero
+                                        </span>
+
+                                        {% if r.diagnostico %}
+                                            <div class="sap-mat-diag">
+                                                {{ r.diagnostico }}
+                                            </div>
+                                        {% endif %}
+
+                                    {% elif r.estado == "IGNORADO" %}
+
+                                        <span class="badge text-bg-secondary">
+                                            Registro antiguo ignorado
+                                        </span>
+
+                                    {% else %}
+
+                                        <span class="fw-bold text-danger">
+                                            {{ r.tipo_error|sap_meta:"etiqueta" }}
+                                        </span>
+
+                                        {% if r.diagnostico %}
+                                            <div class="sap-mat-diag">
+                                                {{ r.diagnostico }}
+                                            </div>
+                                        {% endif %}
+
+                                    {% endif %}
+
+                                </td>
+
                             </tr>
+
+                        {% empty %}
+
+                            <tr class="sap-mat-empty">
+                                <td colspan="5">
+                                    <i class="bi bi-inbox me-1"></i>Sin materiales
+                                </td>
+                            </tr>
+
                         {% endfor %}
-                        </tbody>
-                    </table>
-                </td>
-            </tr>
-            {% endif %}
-        {% empty %}
-            <tr><td colspan="8" class="text-center py-4">No hay registros con esos filtros.</td></tr>
-        {% endfor %}
-        </tbody>
-    </table>
+
+                        <!-- ===== PIE DE LA ORDEN ===== -->
+                        {% if o.estado == "OK" or o.estado == "NETO_CERO" %}
+
+                            <tr class="sap-order-foot">
+                                <td colspan="5"><div class="sap-order-end"></div></td>
+                            </tr>
+
+                        {% else %}
+
+                            <tr class="sap-order-foot">
+                                <td colspan="5">
+                                    <div class="sap-order-actions">
+                                        {% for t in o.tipos %}
+                                            <div class="item">
+                                                <strong>{{ t.etiqueta }}</strong>
+                                                <div class="todo">
+                                                    <i class="bi bi-arrow-right-circle me-1"></i>
+                                                    Qué hacer: {{ t.accion }}
+                                                </div>
+                                            </div>
+                                        {% endfor %}
+                                    </div>
+                                </td>
+                            </tr>
+
+                        {% endif %}
+
+                    </tbody>
+
+                {% empty %}
+
+                    <tbody>
+                        <tr>
+                            <td colspan="5" class="text-center text-muted py-5">
+                                <i class="bi bi-inbox fs-2 d-block mb-2"></i>
+                                <strong>No hay registros para mostrar.</strong>
+                                <div class="small mt-1">Intenta modificar los filtros de búsqueda.</div>
+                            </td>
+                        </tr>
+                    </tbody>
+
+                {% endfor %}
+
+            </table>
+
+        </div>
+
     </div>
 
-    {% if page_obj.paginator.num_pages > 1 %}
-    <nav class="mt-3"><ul class="pagination">
-        {% if page_obj.has_previous %}<li class="page-item"><a class="page-link"
-            href="?{% if querystring %}{{ querystring }}&{% endif %}page={{ page_obj.previous_page_number }}">Anterior</a></li>{% endif %}
-        <li class="page-item active"><span class="page-link">{{ page_obj.number }} de {{ page_obj.paginator.num_pages }}</span></li>
-        {% if page_obj.has_next %}<li class="page-item"><a class="page-link"
-            href="?{% if querystring %}{{ querystring }}&{% endif %}page={{ page_obj.next_page_number }}">Siguiente</a></li>{% endif %}
-    </ul></nav>
-    {% endif %}
 </div>
+
 {% endblock %}

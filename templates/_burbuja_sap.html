@@ -15,8 +15,12 @@
     <div class="bub-nombre">MB51 · Instalación Five vs SAP</div>
 
     <a class="bub-titulo"
-       href="{{ url_sap }}?carga=todas{% if burbuja_sap.destino %}&amp;estado={{ burbuja_sap.destino }}{% endif %}">
-      {% if burbuja_sap.total %}
+      href="{{ url_sap }}{% if burbuja_sap.destino %}?estado={{ burbuja_sap.destino }}{% endif %}">
+      {% if burbuja_sap.falla %}
+        <strong>⚠ No se pudo calcular</strong>
+      {% elif burbuja_sap.sin_carga %}
+        <strong>Cargue el MB51</strong>
+      {% elif burbuja_sap.total %}
         <strong>{{ burbuja_sap.total }}</strong> por revisar
       {% else %}
         <strong>✔ Todo al día</strong>
@@ -26,19 +30,19 @@
     <div class="bub-scroll">
       <ul>
         <li class="{% if not burbuja_sap.pendientes %}cero{% endif %}">
-          <a href="{{ url_sap }}?carga=todas&amp;estado=PENDIENTE">
+          <a href="{{ url_sap }}?estado=PENDIENTE">
             <span>Instalado en Five, pendiente de verificar en SAP</span>
             <b class="c-amb">{{ burbuja_sap.pendientes }}</b>
           </a>
         </li>
         <li class="{% if not burbuja_sap.ok %}cero{% endif %}">
-          <a href="{{ url_sap }}?carga=todas&amp;estado=OK">
+          <a href="{{ url_sap }}?estado=OK">
             <span>Verificado: está en Five y en SAP</span>
             <b class="c-ver">{{ burbuja_sap.ok }}</b>
           </a>
         </li>
         <li class="{% if not burbuja_sap.error %}cero{% endif %}">
-          <a href="{{ url_sap }}?carga=todas&amp;estado=ERROR">
+          <a href="{{ url_sap }}?estado=ERROR">
             <span>Con error o diferencias</span>
             <b class="c-rojo">{{ burbuja_sap.error }}</b>
           </a>

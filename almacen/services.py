@@ -2054,10 +2054,9 @@ def reabrir_operacion(*, operacion, usuario):
     operacion = Operacion.objects.select_for_update().get(pk=operacion.pk)
     numero = operacion.numero_orden
  
-    if RegistroSAP.objects.filter(operacion=operacion).exists():
+    if RegistroSAP.objects.filter(operacion=operacion, estado="OK", vigente=True).exists():
         raise ErrorInventario(
-            f"La orden {numero} ya tiene registros de SAP asociados y no se puede "
-            "eliminar. Corrija la conciliación primero."
+            f"La orden {numero} ya está conciliada con SAP (OK) y no se puede eliminar."
         )
  
     # 1) Revierte todo lo instalado (payload vacío = no queda nada)
