@@ -5,7 +5,7 @@ from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.urls import include, path
 
-from almacen.views import InventarioListView
+from almacen.views.inventario import InventarioListView
 
 admin.site.site_header = "ACT CONTROLES"
 admin.site.site_title = "ACT CONTROLES"

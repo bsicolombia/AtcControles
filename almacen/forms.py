@@ -1,3 +1,15 @@
+import json
+
+from django import forms
+from django.contrib.auth import get_user_model
+from django.utils import timezone
+
+from . import services
+from .models import (
+    Categoria, Inventario, Producto, RemisionIngreso, UnidadSerializada,
+)
+
+User = get_user_model()
 from django import forms
 from django.utils import timezone
 from django.contrib.auth import get_user_model
@@ -599,386 +611,18 @@ class AsignacionForm(EstiloMixin, forms.Form):
 
         return data
 
-class ActividadSelect(forms.Select):
-    def create_option(self, name, value, label, selected, index,
-                      subindex=None, attrs=None):
-        option = super().create_option(
-            name, value, label, selected, index, subindex=subindex, attrs=attrs
-        )
-        instancia = getattr(value, "instance", None)
-        if instancia:
-            option["attrs"]["data-tipo"] = str(instancia.tipo_id)
-            option["attrs"]["data-sin-material"] = "1" if instancia.sin_material else "0"
-        return option
-class AnomaliaSelect(forms.Select):
-    """Expone las reglas de aplicación de cada anomalía al JavaScript."""
 
-    def create_option(
-        self, name, value, label, selected, index,
-        subindex=None, attrs=None
-    ):
-        option = super().create_option(
-            name, value, label, selected, index,
-            subindex=subindex,
-            attrs=attrs,
-        )
-
-        instancia = getattr(value, "instance", None)
-
-        if instancia:
-            option["attrs"].update({
-                "data-ejecutada": (
-                    "1" if instancia.aplica_ejecutada else "0"
-                ),
-                "data-no-ejecutada": (
-                    "1" if instancia.aplica_no_ejecutada else "0"
-                ),
-                "data-sin-anomalia": (
-                    "1" if instancia.es_sin_anomalia else "0"
-                ),
-            })
-
-        return option
     
-def _estados_orden():
-    validos = {e.value for e in (Operacion.ESTADOS_EJECUTADOS | Operacion.ESTADOS_NEGATIVOS)}
-    return [(v, l) for v, l in Operacion.Estado.choices if v in validos]
-
-class DatosOperacionForm(EstiloMixin, forms.Form):
-    """Datos comunes de una operación."""
-
-    tipo_operacion = forms.ModelChoiceField(
-        label="Tipo de operación",
-        queryset=TipoOperacion.objects.filter(activo=True),
-        empty_label="Seleccione un tipo de operación",
-        required=True,
-    )
-
-    actividad = forms.ModelChoiceField(
-        label="Actividad de mantenimiento",
-        queryset=ActividadMtto.objects.none(),
-        empty_label="Seleccione una actividad",
-        required=False,          # la obligatoriedad se valida en clean()
-        widget=ActividadSelect(),
-    )
-
-    estado = forms.ChoiceField(
-        label="Estado de la operación",
-        choices=[
-            ("", "Seleccione un estado"),
-            *_estados_orden(),
-        ],
-        required=True,
-    )
-
-    numero_orden = forms.CharField(
-        label="Número de orden",
-        max_length=10,
-        required=False,      # el servidor decide si es obligatorio
-    )
-
-    numero_cuenta_contrato = forms.CharField(
-        label="Número de cuenta contrato",
-        max_length=10,
-        required=True,
-        error_messages={
-            "required": "Este campo es obligatorio."
-        },
-        widget=forms.TextInput(attrs={
-            "inputmode": "numeric",
-            "pattern": "[0-9]*",
-            "autocomplete": "off",
-        }),
-    )
-
-    fecha_instalacion = forms.DateField(
-        widget=DateInput(),
-        label="Fecha de la operación",
-        required=True,
-    )
-
-    anomalia = forms.ModelChoiceField(
-        queryset=Anomalia.objects.none(),
-        label="Anomalía",
-        empty_label="Seleccione una anomalía",
-        required=True,
-        error_messages={
-            "required": "Debe seleccionar una anomalía para continuar."
-        },
-        widget=AnomaliaSelect(),
-    )
-    archivo_soporte = forms.FileField(
-        label="Soporte (PDF o imagen)",
-        required=False,
-        validators=[
-            FileExtensionValidator(EXTENSIONES_SOPORTE),
-            validar_tamano_archivo,
-        ],
-        widget=forms.FileInput(
-            attrs={"accept": ".pdf,.jpg,.jpeg,.png"}
-        ),
-        help_text="PDF, JPG o PNG. Máximo 5 MB.",
-    )
-
-    observaciones = forms.CharField(
-        label="Observaciones",
-        widget=forms.Textarea(attrs={"rows": 3}),
-        required=True,
-        error_messages={
-            "required": "La observación es obligatoria."
-        },
-    )
-
-    field_order = [
-        "tipo_operacion",
-        "actividad",
-        "estado",
-        "numero_orden",
-        "numero_cuenta_contrato",
-        "fecha_instalacion",
-        "anomalia",
-        "archivo_soporte",
-        "observaciones",
-    ]
-
-    def __init__(self, *args, **kwargs):
-        self.operacion = kwargs.pop("operacion", None)     # NUEVO
-        super().__init__(*args, **kwargs)
-
-        self.fields["anomalia"].queryset = (
-            Anomalia.objects
-            .filter(activa=True)
-            .order_by("codigo")
-        )
-
-        self.fields["actividad"].queryset = (
-            ActividadMtto.objects
-            .filter(activa=True, tipo__activo=True)
-            .select_related("tipo")
-            .order_by("tipo__orden", "codigo", "descripcion")
-        )
-        self.fields["actividad"].label_from_instance = (
-            lambda a: f"{a.codigo} · {a.descripcion}"
-        )
-
-        self.fields["archivo_soporte"].label = "Soporte (PDF o imagen) *"
-        if not (self.operacion and self.operacion.archivo_soporte):
-            self.fields["archivo_soporte"].widget.attrs["required"] = True
-
-    def clean_numero_orden(self):
-        numero = (self.cleaned_data.get("numero_orden") or "").strip()
-
-        if numero and not numero.isdigit():
-            raise forms.ValidationError(
-                "El número de orden debe contener únicamente números."
-            )
-
-        return numero
-
-    def clean_numero_cuenta_contrato(self):
-        numero = (
-            self.cleaned_data.get("numero_cuenta_contrato") or ""
-        ).strip()
-
-        if not numero.isdigit():
-            raise forms.ValidationError(
-                "El número de cuenta contrato debe contener únicamente números."
-            )
-
-        return numero
-
-    def clean(self):
-        data = super().clean()
-
-        estado = data.get("estado")
-        tipo = data.get("tipo_operacion")
-        orden = (data.get("numero_orden") or "").strip().upper()
-        data["numero_orden"] = orden
-
-        validar_anomalia_por_estado(self, data)
-
-        if tipo and estado and estado not in {e.value for e in tipo.estados_validos()}:
-            self.add_error("estado", f"«{tipo.nombre}» no admite este estado.")
-
-        actividad = data.get("actividad")
-        if tipo:
-            tipo_act = tipo.tipo_actividades
-            tiene_actividades = ActividadMtto.objects.filter(
-                tipo=tipo_act, activa=True
-            ).exists()
-            if actividad and actividad.tipo_id != tipo_act.pk:
-                self.add_error("actividad", "Esa actividad no corresponde al tipo de operación.")
-            elif tiene_actividades and not actividad:
-                self.add_error("actividad", "Seleccione la actividad de mantenimiento.")
-            elif not tiene_actividades:
-                data["actividad"] = None
 
 
-        previos = (
-            Operacion.Estado.CREADA,
-            Operacion.Estado.PENDIENTE,
-            Operacion.Estado.ASIGNADA,
-        )
-
-                # ---- Soporte obligatorio (con o sin número de orden) ----
-        existente = self.operacion
-        if existente is None and orden:
-            existente = Operacion.objects.filter(numero_orden=orden).first()
-
-        if not data.get("archivo_soporte") and not (existente and existente.archivo_soporte):
-            self.add_error(
-                "archivo_soporte",
-                "Adjunte el soporte (PDF o imagen) de la orden.",
-            )
-
-        # ---- Sin número de orden ----
-        if not orden:
-            # Solo se permite vacío al crear, y con un tipo que genere ODS (RSO)
-            if self.operacion is not None or (tipo and not tipo.prefijo_sin_ods):
-                self.add_error("numero_orden", "Indique el número de orden.")
-            return data
-
-        # ---- Con número de orden ----
-        ops = Operacion.objects.filter(numero_orden=orden)
-        existente = self.operacion
-
-        if self.operacion is not None:                    # edición
-            if ops.exclude(pk=self.operacion.pk).exists():
-                self.add_error("numero_orden", f"Ya existe otra orden con el número {orden}.")
-                return data
-        else:                                             # creación
-            existente = ops.first()
-            if existente and existente.estado not in previos:
-                self.add_error(
-                    "numero_orden",
-                    f"La orden {orden} ya existe (estado: {existente.get_estado_display()}). "
-                    "Si necesita corregirla, solicítelo al administrador.",
-                )
-                return data
-        return data
-
-def configurar_campo_anomalia(form):
-    """Carga las anomalías activas."""
-
-    if "anomalia" not in form.fields:
-        return
-
-    form.fields["anomalia"].queryset = (
-        Anomalia.objects
-        .filter(activa=True)
-        .order_by("codigo")
-    )
-
-    form.fields["anomalia"].widget = AnomaliaSelect()
-
-def validar_anomalia_por_estado(form, data):
-    estado = data.get("estado")
-    anomalia = data.get("anomalia")
-    if not estado or not anomalia:
-        return
-
-    if estado in {e.value for e in Operacion.ESTADOS_EJECUTADOS}:
-        permitida = anomalia.aplica_ejecutada
-    elif estado in {e.value for e in Operacion.ESTADOS_NEGATIVOS}:
-        permitida = anomalia.aplica_no_ejecutada
-    else:
-        permitida = False
-
-    if not permitida:
-        form.add_error("anomalia",
-            "La anomalía seleccionada no corresponde al estado de la operación.")
-
-class InstalacionForm(DatosOperacionForm):
-    """Instalación de una asignación."""
-
-    cantidad = forms.IntegerField(
-        label="Cantidad instalada",
-        min_value=1,
-    )
-
-    def __init__(self, *args, asignacion=None, **kwargs):
-        self.asignacion = asignacion
-
-        super().__init__(*args, **kwargs)
-
-        self.fields["estado"].choices = [
-            (e.value, e.label)
-            for e in Operacion.Estado
-            if e in Operacion.ESTADOS_QUE_INSTALAN
-        ]
-
-        if asignacion is None:
-            return
-
-        if asignacion.unidad_serializada_id:
-            del self.fields["cantidad"]
-
-        else:
-            pendiente = asignacion.cantidad_pendiente
-
-            field = self.fields["cantidad"]
-            field.initial = pendiente
-
-            field.widget.attrs.update({
-                "min": 1,
-                "max": pendiente,
-            })
-
-            field.help_text = (
-                f"{asignacion.producto.nombre_completo}: "
-                f"tiene {pendiente} pendiente(s) por instalar."
-            )
-
-    def clean_cantidad(self):
-        cantidad = self.cleaned_data["cantidad"]
-
-        if (
-            self.asignacion
-            and cantidad > self.asignacion.cantidad_pendiente
-        ):
-            raise forms.ValidationError(
-                f"Solo tiene "
-                f"{self.asignacion.cantidad_pendiente} "
-                "pendiente(s) por instalar."
-            )
-
-        return cantidad
 
 
-class InstalacionMasivaForm(DatosOperacionForm):
-    """Operación masiva con validación de IVT."""
-
-    numero_ivt = forms.IntegerField(
-        label="N.º de IVT",
-        min_value=1,
-        required=True,
-        error_messages={"required": "Indique el IVT de la visita."},
-        help_text="Obligatorio en todas las órdenes.",
-    )
 
 
-    field_order = [
-        "tipo_operacion",
-        "actividad",
-        "estado",
-        "numero_orden",
-        "numero_cuenta_contrato",
-        "numero_ivt",
-        "fecha_instalacion",
-        "anomalia",
-        "archivo_soporte",
-        "observaciones",
-    ]
 
-    def __init__(self, *args, tecnico=None, **kwargs):
-        self.tecnico = tecnico
-        super().__init__(*args, **kwargs)
 
-    def clean(self):
-        data = super().clean()
-        actividad = data.get("actividad")
-        data["pruebas_minimas"] = bool(actividad and actividad.sin_material)
-        return data
+
+
 
 # ---------------------------------------------------------
 # IVT
@@ -1095,21 +739,7 @@ class MinimoForm(EstiloMixin, forms.ModelForm):
                 attrs={"min": "0", "placeholder": "Cantidad mínima"}
             )
         }
-class Mb51Form(forms.Form):
-    archivo = forms.FileField(
-        label="Archivo Excel de SAP (.xlsx)",
-        help_text="Seleccione un archivo Excel con las columnas requeridas.",
-    )
 
-    def clean_archivo(self):
-        archivo = self.cleaned_data["archivo"]
-
-        if not archivo.name.lower().endswith(".xlsx"):
-            raise forms.ValidationError(
-                "El archivo debe tener formato .xlsx."
-            )
-
-        return archivo
     
 from django import forms
 from django.contrib.auth import get_user_model
@@ -1129,52 +759,5 @@ class EntregaForm(forms.Form):
         widget=forms.TextInput(attrs={"placeholder": "Opcional"}),
     )
 
-class Iq09Form(EstiloMixin, forms.Form):
-    categoria = forms.ModelChoiceField(
-        queryset=Categoria.objects.none(),
-        label="Categoría a comparar",
-        empty_label="Seleccione la categoría",
-        help_text="Solo se comparan las unidades disponibles de esta categoría (ej. Medidores).",
-    )
-    archivo = forms.FileField(
-        label="Archivo Excel (.xlsx)",
-        help_text="Máximo 5 MB.",
-        widget=forms.FileInput(attrs={"accept": ".xlsx"}),
-    )
-    observaciones = forms.CharField(
-        label="Observaciones", required=False,
-        widget=forms.Textarea(attrs={"rows": 2}),
-    )
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        # Categorías serializadas = las que tienen prefijo
-        self.fields["categoria"].queryset = (
-            Categoria.objects.filter(estado=True).exclude(prefijo="").order_by("nombre")
-        )
 
-    def clean_archivo(self):
-        f = self.cleaned_data["archivo"]
-        if not f.name.lower().endswith(".xlsx"):
-            raise forms.ValidationError("El archivo debe tener formato .xlsx.")
-        if f.size > 5 * 1024 * 1024:
-            raise forms.ValidationError("El archivo no puede superar 5 MB.")
-        return f
-
-class MB52Form(EstiloMixin, forms.Form):
-    archivo = forms.FileField(
-        label="Archivo MB52 (.xlsx)",
-        widget=forms.FileInput(attrs={"accept": ".xlsx"}),
-    )
-    observaciones = forms.CharField(
-        label="Observaciones", required=False,
-        widget=forms.Textarea(attrs={"rows": 2}),
-    )
-
-    def clean_archivo(self):
-        f = self.cleaned_data["archivo"]
-        if not f.name.lower().endswith(".xlsx"):
-            raise forms.ValidationError("El archivo debe tener formato .xlsx.")
-        if f.size > 10 * 1024 * 1024:
-            raise forms.ValidationError("El archivo no puede superar 10 MB.")
-        return f
