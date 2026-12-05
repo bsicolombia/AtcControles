@@ -3,7 +3,7 @@
 {% endcomment %}
 
 {% if burbuja_stk %}
-{% url 'almacen:carga_stock_detalle' burbuja_stk.pk as url_stk %}
+{% url 'almacen:mb52_detalle' burbuja_stk.pk as url_stk %}
 
 <div class="bub" id="bub-stk" data-clave="stk" data-total="{{ burbuja_stk.total }}"
      style="--bub:#7c3aed; --bub-osc:#5b21b6; --bub-borde:#d9c9fb; --bub-tinte:#efe7fd; --bub-pulso:rgba(124,58,237,.45);">

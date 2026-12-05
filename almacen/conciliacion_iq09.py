@@ -8,7 +8,7 @@ from django.db.models import Q
 from openpyxl import load_workbook
 
 from almacen.models import Asignacion, Producto, UnidadSerializada
-from operaciones.models import CargaInventario, RegistroInventario
+from operaciones.models import Iq09, RegistroInventario
 
 from .config_sap import STATUS_ALMACEN, tipos_sin_ods
 
@@ -212,13 +212,13 @@ def procesar_carga(*, archivo, categoria, usuario, observaciones=""):
     }
     sin_ods_ids = {t.pk for t in tipos_sin_ods()}
 
-    carga = CargaInventario.objects.create(
+    carga = Iq09.objects.create(
         categoria=categoria, archivo=archivo, nombre_original=archivo.name,
         hash_archivo=huella, usuario=usuario, observaciones=observaciones,
         total_filas=len(filas), disponibles_sistema=len(universo),
     )
     carga.archivo_repetido = (
-        CargaInventario.objects.filter(hash_archivo=huella).exclude(pk=carga.pk).exists()
+        Iq09.objects.filter(hash_archivo=huella).exclude(pk=carga.pk).exists()
     )
 
     def orden_de(unidad):

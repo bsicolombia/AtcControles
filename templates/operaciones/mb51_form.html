@@ -1,8 +1,7 @@
 {% extends "carga_base.html" %}
 
 {% block enlace_historial %}
-<a class="btn btn-outline-primary" href="{% url 'operaciones:carga_sap_historial' %}">Historial de cargas</a>
-{% endblock %}
+<a class="btn btn-outline-primary" href="{% url 'operaciones:mb51_historial' %}">Historial de cargas MB51</a>{% endblock %}
 
 {% block instrucciones %}
 <strong>Columnas obligatorias:</strong>
@@ -12,5 +11,5 @@ Medidores: agregue <code>numero_serie</code>. Material por cantidad: agregue <co
 {% endblock %}
 
 {% block plantilla %}
-<a href="{% url 'operaciones:descargar_plantilla_sap' %}" class="btn btn-dark ms-auto">↓ Descargar plantilla Excel</a>
+<a href="{% url 'operaciones:descargar_plantilla_mb51' %}" class="btn btn-dark ms-auto">↓ Descargar plantilla Excel</a>
 {% endblock %}

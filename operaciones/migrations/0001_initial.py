@@ -17,7 +17,7 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.CreateModel(
-            name='CargaSAP',
+            name='Mb51',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('archivo', models.FileField(upload_to='cargas_sap/')),
@@ -29,6 +29,7 @@ class Migration(migrations.Migration):
             ],
             options={
                 'ordering': ['-fecha'],
+                'db_table': 'operaciones_cargasap',
             },
         ),
         migrations.CreateModel(
@@ -64,7 +65,7 @@ class Migration(migrations.Migration):
                 ('cantidad_sap_original', models.CharField(blank=True, default='', max_length=50)),
                 ('tipo_error', models.CharField(blank=True, default='', max_length=30)),
                 ('diagnostico', models.TextField(blank=True, default='')),
-                ('carga', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='registros', to='operaciones.cargasap')),
+                ('carga', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE,related_name='registros',to='operaciones.mb51')),
                 ('operacion', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='registros_sap', to='operaciones.operacion')),
                 ('producto', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='registros_sap', to='almacen.producto')),
                 ('tecnico', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='registros_sap_tecnico', to=settings.AUTH_USER_MODEL)),

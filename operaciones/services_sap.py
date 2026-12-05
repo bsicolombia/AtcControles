@@ -13,7 +13,7 @@ from openpyxl import load_workbook
 from almacen import config_sap as cfg
 from almacen.models import Asignacion, Producto
 from operaciones.models import (
-    CargaSAP, MovimientoSAP, Operacion, RegistroSAP, TipoOperacion,
+    Mb51, MovimientoSAP, Operacion, RegistroSAP, TipoOperacion,
 )
 
 E = RegistroSAP.Estado
@@ -36,12 +36,6 @@ CATALOGO = {
     "ORDEN_NO_EJECUTADA": ("Orden no ejecutada en CICB", "ALTA",
         "SAP descontó material en una orden que CICB tiene como no ejecutada. "
         "Revisar la anomalía registrada y corregir donde esté mal."),
-    "CONSUMO_ANULADO_EN_SAP": (
-            "SAP sin consumo neto, CICB tiene instalado",
-            "ALTA",
-            "SAP tiene un consumo y una corrección que dejan el neto en cero, "
-            "pero CICB tiene material instalado. Verifique la instalación y los movimientos."
-        ),
     "REVERSION_SIN_CONSUMO": ("Corrección sin consumo en el archivo", "MEDIA",
         "SAP devolvió material a una orden cuyo consumo no viene en este MB51. "
         "Exporte el MB51 desde una fecha anterior o revise la orden."),
@@ -86,82 +80,96 @@ CATALOGO_ALERTAS = {
     "DEVOLUCION_VANTI": (
         "Devolución a VANTI (312)", "BAJA",
         "Se anuló una recepción. Confirme que coincide con lo devuelto físicamente."),
+
+    "AJUSTE_AUDITORIA": (
+        "Ajuste de auditoría (702/708)",
+        "ALTA",
+        "SAP registró un ajuste de inventario. "
+        "Confirme con almacén y VANTI el motivo del movimiento.",
+    ),
 }
 
 def _fmt(n):
     return format(Decimal(n).normalize(), "f")
 
-
 def alertas_carga(carga):
-    """Hallazgos de todo el archivo de una carga (lee MovimientoSAP)."""
+    """
+    Identifica únicamente ajustes de auditoría 702/708
+    de materiales conciliables.
+    """
     if carga is None:
         return []
 
     grupos = {}
-    traslados = defaultdict(list)
 
-    def anotar(codigo, m):
-        # Los traslados se agrupan por material (313 y 314 juntos).
-        clase_clave = "" if codigo == "TRASLADO_ABIERTO" else m.clase
-        k = (codigo, m.material, clase_clave)
-        a = grupos.get(k)
-        if a is None:
-            a = grupos[k] = {
-                "codigo": codigo, "material": m.material,
-                "descripcion": m.descripcion, "clase": m.clase,
-                "n": 0, "cantidad": Decimal(0),
-                "ordenes": [], "documentos": [], "usuarios": [],
+    movimientos = (
+        MovimientoSAP.objects
+        .filter(
+            carga=carga,
+            en_alcance=True,
+            tipo=cfg.AJUSTE,
+            clase__in=("702", "708"),
+        )
+        .order_by("fila")
+    )
+
+    for m in movimientos:
+        clave = (m.material, m.clase)
+
+        if clave not in grupos:
+            grupos[clave] = {
+                "codigo": "AJUSTE_AUDITORIA",
+                "material": m.material,
+                "descripcion": m.descripcion,
+                "clase": m.clase,
+                "n": 0,
+                "cantidad": Decimal(0),
+                "ordenes": [],
+                "documentos": [],
+                "usuarios": [],
             }
+
+        a = grupos[clave]
         a["n"] += 1
         a["cantidad"] += m.cantidad
-        for campo, valor in (("ordenes", m.orden),
-                             ("documentos", m.documento),
-                             ("usuarios", m.usuario_sap)):
+
+        for campo, valor in (
+            ("ordenes", m.orden),
+            ("documentos", m.documento),
+            ("usuarios", m.usuario_sap),
+        ):
             if valor and valor not in a[campo]:
                 a[campo].append(valor)
-        return a
-
-    for m in MovimientoSAP.objects.filter(carga=carga).order_by("fila"):
-        if not m.en_alcance:
-            if m.material in cfg.MATERIALES_SIN_ALERTA:
-                continue
-            con_orden = m.tipo in cfg.TIPOS_CON_ORDEN and bool(m.orden)
-            anotar("FUERA_DE_ALCANCE_CON_ORDEN" if con_orden else "FUERA_DE_ALCANCE", m)
-        elif m.tipo == cfg.AJUSTE:
-            anotar("AJUSTE_AUDITORIA", m)
-        elif m.tipo == cfg.DEV_RECEPCION:
-            anotar("DEVOLUCION_VANTI", m)
-        elif m.tipo == cfg.OTRO:
-            anotar("CLASE_DESCONOCIDA", m)
-        elif m.tipo in cfg.TIPOS_CON_ORDEN and not m.orden:
-            anotar("CONSUMO_SIN_ORDEN", m)
-        elif m.tipo == cfg.TRASLADO:
-            traslados[m.material].append(m)
-
-    for material, movs in traslados.items():
-        neto = sum((x.cantidad for x in movs), Decimal(0))
-        if neto == 0:
-            continue                      # salida y entrada se compensan
-        a = None
-        for x in movs:
-            a = anotar("TRASLADO_ABIERTO", x)
-        a["cantidad"] = neto
-        a["clase"] = "/".join(sorted({x.clase for x in movs}))
 
     alertas = []
+
     for a in grupos.values():
-        etiqueta, sev, accion = CATALOGO_ALERTAS[a["codigo"]]
+        etiqueta, severidad, accion = CATALOGO_ALERTAS[a["codigo"]]
+
         a.update(
-            etiqueta=etiqueta, severidad=sev, accion=accion,
-            texto=(f"{a['n']} movimiento(s) clase {a['clase']} · "
-                   f"cantidad {_fmt(a['cantidad'])} · {a['descripcion'] or a['material']}"),
+            etiqueta=etiqueta,
+            severidad=severidad,
+            accion=accion,
+            texto=(
+                f'{a["n"]} movimiento(s) clase {a["clase"]} · '
+                f'cantidad {_fmt(a["cantidad"])} · '
+                f'{a["descripcion"] or a["material"]}'
+            ),
             ordenes=a["ordenes"][:5],
             documentos=a["documentos"][:5],
             usuarios=a["usuarios"][:3],
         )
+
         alertas.append(a)
 
-    alertas.sort(key=lambda a: (ORDEN_SEV[a["severidad"]], a["codigo"], a["material"]))
+    alertas.sort(
+        key=lambda a: (
+            ORDEN_SEV[a["severidad"]],
+            a["codigo"],
+            a["material"],
+        )
+    )
+
     return alertas
 
 TIPOS_ERROR = {k: v[0] for k, v in CATALOGO.items()}
@@ -423,28 +431,15 @@ def conciliar(g, ctx):
                     "pero el consumo no viene en este archivo.", {}, op, prod)
 
     if neto == 0:
-        if five > 0:
-            comp = {
-                "cantidad": _item("Cantidad", five, 0, False)
-            }
-
-            return _res(
-                ERR,
-                "CONSUMO_ANULADO_EN_SAP",
-                f"SAP tiene un neto de 0 para {nombre} en la orden {orden}, "
-                f"pero CICB tiene {five} instalado(s).",
-                comp,
-                op,
-                prod,
-            )
-
         return _res(
             E.NETO_CERO,
             "NETO_CERO",
-            f"El neto de SAP para {nombre} en la orden {orden} es cero. "
-            "El consumo y las correcciones se compensan.",
+            (
+                f"El neto de SAP para {nombre} en la orden {orden} es cero. "
+                "Los consumos y las correcciones se compensan."
+            ),
             {
-                "cantidad": _item("Cantidad", 0, 0, True)
+                "cantidad": _item("Cantidad", five, 0, five == 0)
             },
             op,
             prod,
@@ -509,29 +504,44 @@ def _actualizar_vigencia(carga, registros):
 # ---------------------------------------------------------------- carga
 @transaction.atomic
 def procesar_carga(archivo, usuario):
-    movs = leer_excel(archivo)
+    movs_excel = leer_excel(archivo)
 
-    en_lista = [m for m in movs if m["codigo"] in cfg.MATERIALES_CONCILIABLES]
-    if not en_lista:
-        raise ErrorArchivo(
-            "El archivo no trae movimientos de los materiales configurados "
-            "para la conciliación."
+    # Conservar únicamente materiales y clases permitidas.
+    movs = [
+        m for m in movs_excel
+        if (
+            m["codigo"] in cfg.MATERIALES_CONCILIABLES
+            and cfg.movimiento_permitido(m["clase"])
         )
+    ]
+
+    if not movs:
+        raise ErrorArchivo(
+            "El archivo no contiene movimientos de las clases permitidas "
+            "(311, 702, 708 y Z impares/pares) para los materiales conciliables."
+        )
+
+    en_lista = movs
 
     # Para conciliar contra CICB solo consumos y correcciones Z con orden.
     z = [
         m for m in en_lista
-        if m["tipo"] in cfg.TIPOS_CON_ORDEN
-        and m["orden"]
-        and m["clase"] not in cfg.CLASES_IGNORADAS
+        if (
+            m["tipo"] in cfg.TIPOS_CON_ORDEN
+            and m["orden"]
+        )
     ]
 
-    hasta_archivo = max((m["fecha"] for m in movs if m["fecha"]), default=None)
+    # La fecha de conciliación se calcula únicamente con movimientos Z.
+    hasta_archivo = max(
+        (m["fecha"] for m in z if m["fecha"]),
+        default=None,
+    )
     inicio, inicio_ajustado = fecha_inicio(hasta_archivo)
 
     grupos = agrupar(z)
 
-    carga = CargaSAP.objects.create(
+    carga = Mb51.objects.create(
         archivo=archivo,
         usuario=usuario,
         hash_archivo=_hash(archivo),
@@ -618,17 +628,24 @@ def procesar_carga(archivo, usuario):
     carga.filas_ok = ok
     carga.filas_error = err
     carga.filas_neto_cero = neteados
-    carga.filas_ignoradas = 0
+    carga.filas_ignoradas = len(movs_excel) - len(movs)
 
     extras = {
         "fecha_inicio": inicio,
         "inicio_ajustado": inicio_ajustado,
         "fecha_hasta_archivo": hasta_archivo,
         "grupos_anteriores": 0,
-        "filas_fuera_alcance": len(movs) - len(en_lista),
-        "filas_sin_orden": sum(1 for m in en_lista if m["tipo"] not in cfg.TIPOS_CON_ORDEN),
+
+        # Filas descartadas por material o clase no permitida.
+        "filas_fuera_alcance": len(movs_excel) - len(movs),
+
+        # Solo las Z impares y pares necesitan orden para conciliar.
+        "filas_sin_orden": sum(
+            1 for m in movs
+            if m["tipo"] in cfg.TIPOS_CON_ORDEN and not m["orden"]
+        ),
     }
-    campos_modelo = {f.name for f in CargaSAP._meta.concrete_fields}
+    campos_modelo = {f.name for f in Mb51._meta.concrete_fields}
     for nombre, valor in extras.items():
         setattr(carga, nombre, valor)          # siempre disponible en memoria
 
@@ -638,69 +655,126 @@ def procesar_carga(archivo, usuario):
     ])
 
     # Máximo 10 cargas MB51: se borra la más antigua (registro + archivo).
-    podar_cargas(CargaSAP)
+    podar_cargas(Mb51)
 
     return carga
-
 # ---------------------------------------------------------------- control de movimientos
 def resumen_movimientos(carga):
-    """Por material: recibido de VANTI, consumido, corregido, ajustes y neto instalado."""
+    """
+    Resumen de movimientos permitidos por material.
+
+    311       = recibido de VANTI
+    702/708   = ajustes de auditoría
+    Z impar   = instalación
+    Z par     = corrección
+    """
+
     if carga is None:
         return []
+
     T = cfg
+
     filas = (
-        MovimientoSAP.objects.filter(carga=carga, en_alcance=True)
+        MovimientoSAP.objects
+        .filter(
+            carga=carga,
+            en_alcance=True,
+            material__in=T.MATERIALES_CONCILIABLES,
+        )
+        .filter(
+            Q(clase__in=("311", "702", "708"))
+            | Q(clase__regex=r"^Z[0-9]{2}$")
+        )
         .values("material", "descripcion")
         .annotate(
-            recibido=Sum("cantidad", filter=Q(tipo=T.RECEPCION)),
-            dev_recibido=Sum("cantidad", filter=Q(tipo=T.DEV_RECEPCION)),
-            consumo=Sum("cantidad", filter=Q(tipo=T.CONSUMO)),
-            correccion=Sum("cantidad", filter=Q(tipo=T.CORRECCION)),
-            ajuste=Sum("cantidad", filter=Q(tipo=T.AJUSTE)),
+            recibido=Sum(
+                "cantidad",
+                filter=Q(tipo=T.RECEPCION),
+            ),
+            consumo=Sum(
+                "cantidad",
+                filter=Q(tipo=T.CONSUMO),
+            ),
+            correccion=Sum(
+                "cantidad",
+                filter=Q(tipo=T.CORRECCION),
+            ),
+            ajuste=Sum(
+                "cantidad",
+                filter=Q(tipo=T.AJUSTE),
+            ),
             movimientos=Count("id"),
         )
         .order_by("material")
     )
-    out = []
+
+    resultado = []
+
     for f in filas:
-        z = lambda k: f[k] or Decimal(0)
-        out.append({
+        recibido = f["recibido"] or Decimal(0)
+        consumo = f["consumo"] or Decimal(0)
+        correccion = f["correccion"] or Decimal(0)
+        ajuste = f["ajuste"] or Decimal(0)
+
+        resultado.append({
             **f,
-            "recibido": z("recibido") + z("dev_recibido"),   # 311 + 312 (negativo)
-            "consumo": -z("consumo"),
-            "correccion": z("correccion"),
-            "ajuste": -z("ajuste"),
-            "instalado_neto": -(z("consumo") + z("correccion")),
+            "recibido": recibido,
+            "consumo": -consumo,
+            "correccion": correccion,
+            "ajuste": -ajuste,
+            "instalado_neto": -(consumo + correccion),
         })
-    return out
 
-
+    return resultado
 # ---------------------------------------------------------------- pendientes
 def instalados_sin_sap():
-    """TODO lo instalado en CICB (orden + material) que la ÚLTIMA carga no ha verificado.
-    Se excluyen solo las órdenes sin ODS (RSO...) y los materiales fuera de alcance."""
-    ultima = CargaSAP.objects.order_by("-fecha", "-pk").first()
+    """
+    Instalaciones CICB (orden + material) que la última carga
+    todavía no ha verificado.
+
+    Solo considera materiales conciliables.
+    Excluye órdenes sin ODS.
+    """
+    ultima = Mb51.objects.order_by("-fecha", "-pk").first()
+
     if not ultima:
         return Asignacion.objects.none()
 
     reportado = RegistroSAP.objects.filter(
-        carga=ultima, estado=E.OK,
+        carga=ultima,
+        estado__in=(E.OK, E.NETO_CERO),
         operacion_id=OuterRef("operacion_id"),
         producto_id=OuterRef("producto_id"),
     )
+
     qs = (
         Asignacion.objects
-        .filter(estado=Asignacion.Estado.INSTALADA, operacion__isnull=False,
-                producto__codigo_producto__in=cfg.MATERIALES_CONCILIABLES)
+        .filter(
+            estado=Asignacion.Estado.INSTALADA,
+            operacion__isnull=False,
+            producto__codigo_producto__in=cfg.MATERIALES_CONCILIABLES,
+        )
         .annotate(reportado=Exists(reportado))
         .filter(reportado=False)
     )
-    for p in TipoOperacion.objects.exclude(prefijo_sin_ods="").values_list("prefijo_sin_ods", flat=True):
-        qs = qs.exclude(operacion__numero_orden__regex=rf"^{re.escape(p)}\d+$")
 
-    return (qs.select_related("producto", "unidad_serializada", "operacion", "tecnico")
-              .order_by("fecha_instalacion"))
+    for p in TipoOperacion.objects.exclude(
+        prefijo_sin_ods=""
+    ).values_list("prefijo_sin_ods", flat=True):
 
+        qs = qs.exclude(
+            operacion__numero_orden__regex=rf"^{re.escape(p)}\d+$"
+        )
+
+    return (
+        qs.select_related(
+            "producto",
+            "unidad_serializada",
+            "operacion",
+            "tecnico",
+        )
+        .order_by("fecha_instalacion")
+    )
 
 def limite_gracia():
     from django.utils import timezone
@@ -755,7 +829,7 @@ def reconciliar_ordenes(numeros):
     numeros = {str(n).strip() for n in (numeros or []) if n}
     if not numeros:
         return 0
-    ultima = CargaSAP.objects.order_by("-fecha", "-pk").first()
+    ultima = Mb51.objects.order_by("-fecha", "-pk").first()
     if not ultima:
         return 0
 

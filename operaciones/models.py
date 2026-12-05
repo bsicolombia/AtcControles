@@ -379,12 +379,13 @@ class Operacion(models.Model):
 # =====================================================================
 # Carga masiva SAP
 # =====================================================================
-class CargaSAP(models.Model):
-    archivo = models.FileField(upload_to="cargas_sap/")
+class Mb51(models.Model):
+    
+    archivo = models.FileField(upload_to="mb51/")
     usuario = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
-        related_name="cargas_sap",
+        related_name="mb51",
     )
     fecha = models.DateTimeField(auto_now_add=True)
 
@@ -398,13 +399,14 @@ class CargaSAP(models.Model):
     filas_neto_cero = models.PositiveIntegerField(default=0)
 
     class Meta:
+        db_table = "operaciones_mb51"
         ordering = ["-fecha"]
 
     def __str__(self):
-        return f"Carga SAP #{self.pk} - {self.fecha}"
+        return f"Carga MB51 #{self.pk} - {self.fecha}"
 
 class MovimientoSAP(models.Model):
-    carga = models.ForeignKey(CargaSAP, on_delete=models.CASCADE, related_name="movimientos")
+    carga = models.ForeignKey(Mb51, on_delete=models.CASCADE, related_name="movimientos")
     fila = models.PositiveIntegerField()
     fecha = models.DateField(null=True, blank=True, db_index=True)
     documento = models.CharField(max_length=20, blank=True)
@@ -448,7 +450,7 @@ class RegistroSAP(models.Model):
 
     # --- Origen de la fila ---
     carga = models.ForeignKey(
-        CargaSAP, on_delete=models.CASCADE, related_name="registros"
+        Mb51, on_delete=models.CASCADE, related_name="registros"
     )
     fila = models.PositiveIntegerField()
 
@@ -508,7 +510,7 @@ class RegistroSAP(models.Model):
     vigente = models.BooleanField(default=False, db_index=True)
     resuelto = models.BooleanField(default=False, db_index=True)
     resuelto_en = models.ForeignKey(
-        CargaSAP,
+        Mb51,
         null=True, blank=True,
         on_delete=models.SET_NULL,
         related_name="errores_resueltos",
@@ -570,17 +572,22 @@ class RegistroActividad(models.Model):
     def __str__(self):
         return f"{self.fecha:%d/%m/%Y %H:%M} · {self.usuario_nombre} · {self.get_accion_display()}"
 
-class CargaInventario(models.Model):
+class Iq09(models.Model):
     categoria = models.ForeignKey(
-        Categoria, on_delete=models.PROTECT, related_name="cargas_inventario"
+        Categoria,
+        on_delete=models.PROTECT,
+        related_name="iq09",
     )
-    archivo = models.FileField(upload_to="cargas_inventario/%Y/%m/")
+    archivo = models.FileField(upload_to="iq09")
     nombre_original = models.CharField(max_length=255)
     hash_archivo = models.CharField(max_length=64, blank=True, db_index=True)
+
     usuario = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
-        related_name="cargas_inventario",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="iq09",
     )
+
     fecha = models.DateTimeField(auto_now_add=True, db_index=True)
     observaciones = models.TextField(blank=True)
 
@@ -589,16 +596,20 @@ class CargaInventario(models.Model):
     filas_error = models.PositiveIntegerField(default=0)
     faltantes_archivo = models.PositiveIntegerField(default=0)
     disponibles_sistema = models.PositiveIntegerField(
-        default=0, help_text="Unidades disponibles en el sistema al momento de la carga."
+        default=0,
+        help_text="Unidades disponibles en el sistema al momento de la carga.",
     )
 
     class Meta:
         ordering = ["-fecha", "-id"]
-        verbose_name = "Carga de inventario"
-        verbose_name_plural = "Cargas de inventario"
+        verbose_name = "Carga IQ09"
+        verbose_name_plural = "Cargas IQ09"
 
     def __str__(self):
-        return f"Carga inventario #{self.pk} · {self.categoria} · {self.fecha:%d/%m/%Y %H:%M}"
+        return (
+            f"Carga IQ09 #{self.pk} · "
+            f"{self.categoria} · {self.fecha:%d/%m/%Y %H:%M}"
+        )
 
     @property
     def coincide_todo(self):
@@ -628,9 +639,7 @@ class RegistroInventario(models.Model):
         STATUS_NO_COINCIDE = "STATUS_NO_COINCIDE", "El status de SAP no coincide con el estado en CICB"
         ORDEN_NO_COINCIDE = "ORDEN_NO_COINCIDE", "La orden de SAP no coincide con la de CICB"
 
-    carga = models.ForeignKey(
-        CargaInventario, on_delete=models.CASCADE, related_name="registros"
-    )
+    carga = models.ForeignKey(Iq09,on_delete=models.CASCADE,related_name="registros",)
     fila = models.PositiveIntegerField(null=True, blank=True)  # null en faltantes
 
     # Tal como viene en el archivo
@@ -663,13 +672,19 @@ class RegistroInventario(models.Model):
     def __str__(self):
         return f"{self.numero_serie or '—'} · {self.get_resultado_display()}"
 
-class CargaStock(models.Model):
+class MB52(models.Model):
     """Una carga del reporte MB52 de SAP (stock por material)."""
-    archivo = models.FileField(upload_to="cargas_stock/%Y/%m/")
+
+    archivo = models.FileField(upload_to="mb52")
     nombre_original = models.CharField(max_length=255)
     hash_archivo = models.CharField(max_length=64, blank=True, db_index=True)
-    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
-                                related_name="cargas_stock")
+
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="mb52",
+    )
+
     fecha = models.DateTimeField(auto_now_add=True, db_index=True)
     observaciones = models.TextField(blank=True)
 
@@ -680,8 +695,8 @@ class CargaStock(models.Model):
 
     class Meta:
         ordering = ["-fecha", "-id"]
-        verbose_name = "Carga de stock MB52"
-        verbose_name_plural = "Cargas de stock MB52"
+        verbose_name = "Carga MB52"
+        verbose_name_plural = "Cargas MB52"
 
     def __str__(self):
         return f"MB52 #{self.pk} · {self.fecha:%d/%m/%Y %H:%M}"
@@ -704,7 +719,7 @@ class RegistroStock(models.Model):
         NO_EN_MB52 = "NO_EN_MB52", "CICB espera stock y el material no viene en el MB52"
         CANTIDAD_INVALIDA = "CANTIDAD_INVALIDA", "Cantidad ilegible en el archivo"
 
-    carga = models.ForeignKey(CargaStock, on_delete=models.CASCADE, related_name="registros")
+    carga = models.ForeignKey(MB52, on_delete=models.CASCADE, related_name="registros")
     fila = models.PositiveIntegerField(null=True, blank=True)
 
     codigo_producto = models.CharField(max_length=30, db_index=True)

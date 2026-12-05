@@ -549,12 +549,12 @@
 
         <div class="d-flex gap-2 flex-wrap">
 
-            <a href="{% url 'operaciones:carga_sap' %}"
+            <a href="{% url 'operaciones:mb51' %}"
                class="btn btn-primary">
                 + Nueva carga SAP
             </a>
 
-            <a href="{% url 'operaciones:carga_sap_historial' %}"
+            <a href="{% url 'operaciones:mb51_historial' %}"
                class="btn btn-outline-secondary">
                 Historial
             </a>
@@ -1007,7 +1007,7 @@
                                                     Carga
                                                 </span>
 
-                                                <a href="{% url 'operaciones:carga_sap_detalle' r.resuelto_en_id %}">
+                                                <a href="{% url 'operaciones:mb51_detalle' r.resuelto_en_id %}">
                                                     #{{ r.resuelto_en_id }}
                                                 </a>
 
@@ -1019,7 +1019,7 @@
 
                                         {% else %}
 
-                                            <a href="{% url 'operaciones:carga_sap_detalle' r.carga_id %}">
+                                            <a href="{% url 'operaciones:mb51_detalle' r.carga_id %}">
                                                 #{{ r.carga_id }}
                                             </a>
 

@@ -1,7 +1,30 @@
-from django.db.models import Q, Count, Min
-from django.core.cache import cache
-from .actividad import registrar
+import json
 import logging
+import os
+
+from collections import defaultdict
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth import get_user_model
+from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
+from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
+from django.db import transaction
+from django.db.models import Q, Count, Min
+from django.http import (
+    HttpResponse,
+    HttpResponseRedirect,
+    FileResponse,
+    Http404,
+)
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse, reverse_lazy
+from django.utils import timezone
+from django.utils.dateparse import parse_date
+from django.views import View
 from django.views.generic import (
     CreateView,
     DetailView,
@@ -11,61 +34,47 @@ from django.views.generic import (
     UpdateView,
 )
 from django.contrib.auth.models import User
+from openpyxl import Workbook
+
+from .models import MovimientoSAP
+from .actividad import registrar
+from .resumen import MESES, url_con, resumen_ejecucion
+from . import services_sap
+from .forms import OperacionEditarForm
+
 from operaciones.models import (
     Anomalia,
     Operacion,
     RegistroSAP,
-    CargaSAP,
+    Mb51,
     TipoOperacion,
     contexto_tipos,
     RegistroActividad,
 )
-from django.utils.dateparse import parse_date
-from .resumen import MESES, url_con, resumen_ejecucion
-from django.utils import timezone
-from django.shortcuts import get_object_or_404, redirect
+
 from almacen import services as services_inventario
-from django.db import transaction
-from django.core.exceptions import ValidationError
-import json
-import json
-from django.db import transaction
-from django.core.exceptions import ValidationError
-from django.contrib import messages
-from usuarios.roles import ADMINISTRADOR
+from almacen.views import FormPageMixin
+from almacen.forms import Mb51Form
 from almacen.models import (
     Asignacion,
     Producto,
     Inconsistencia,
+    Categoria,
+    UnidadSerializada,
 )
-from django.conf import settings
-from django.contrib.auth import get_user_model
-User = get_user_model() 
-from collections import defaultdict
-from almacen.views import FormPageMixin
-from django.contrib import messages
-from django.contrib.auth.decorators import login_required
-from django.core.paginator import Paginator
-from django.db.models import Count, Q
-from django.http import HttpResponse, HttpResponseRedirect
-from django.urls import reverse, reverse_lazy
-from django.views.generic import DetailView, FormView, ListView, TemplateView
-from openpyxl import Workbook
+
+from usuarios.roles import (
+    ADMINISTRADOR,
+    ROLES_ALMACEN,
+    DIGITADOR,
+    COORDINADOR,
+    ROLES_DIGITADOR,
+)
 from usuarios.mixins import RolRequeridoMixin
-from almacen.forms import CargaSAPForm                      # ajuste el import
-from almacen.models import (
-    Asignacion, Categoria, UnidadSerializada,
-)
-from operaciones.models import Operacion, RegistroSAP, CargaSAP
-from . import services_sap
-from usuarios.roles import ROLES_ALMACEN, DIGITADOR, COORDINADOR,ROLES_DIGITADOR
-# + sus imports de RolRequeridoMixin y FormPageMixin
-import os
-from django.http import FileResponse, Http404
-from django.shortcuts import get_object_or_404
-from django.views import View
-from operaciones.models import Anomalia, Operacion, RegistroSAP, CargaSAP, TipoOperacion
-from .forms import OperacionEditarForm
+
+User = get_user_model()
+
+E = RegistroSAP.Estado
 
 E = RegistroSAP.Estado
 
@@ -253,10 +262,10 @@ class QuerystringMixin:
 
 
 # ---# ------------------------------------------------------------------ carga
-class CargaSAPView(FormPageMixin, RolRequeridoMixin, FormView):
+class Mb51View(FormPageMixin, RolRequeridoMixin, FormView):
     roles_permitidos = ROLES_ALMACEN
-    form_class = CargaSAPForm
-    template_name = "operaciones/carga_sap_form.html"
+    form_class = Mb51Form
+    template_name = "operaciones/mb51_form.html"
     titulo = "Carga masiva SAP"
     subtitulo = "Compara el consumo de material por orden (MB51) contra lo instalado en CICB."
     boton = "Cargar y validar"
@@ -279,7 +288,7 @@ class CargaSAPView(FormPageMixin, RolRequeridoMixin, FormView):
             )
             return self.form_invalid(form)
 
-        # Alertas de todo el archivo (ajustes, fuera de alcance, sin orden...).
+        # Alertas únicamente de ajustes 702 y 708 de materiales conciliables.
         # Si fallara, la carga ya quedó guardada: no debe romper la respuesta.
         try:
             n_alertas = len(services_sap.alertas_carga(carga))
@@ -292,8 +301,7 @@ class CargaSAPView(FormPageMixin, RolRequeridoMixin, FormView):
             f"{carga.filas_ok} materiales conciliados, "
             f"{carga.filas_error} con error y "
             f"{carga.filas_neto_cero} con neto cero. "
-            f"{carga.filas_sin_orden} movimientos sin orden "
-            "(recepciones, ajustes y traslados). "
+            f"{carga.filas_sin_orden} movimientos Z sin orden. "
             f"{n_alertas} alerta(s) del archivo."
         )
         if carga.filas_error or n_alertas:
@@ -313,7 +321,7 @@ class CargaSAPView(FormPageMixin, RolRequeridoMixin, FormView):
         from almacen.context_processors import invalidar_burbujas_conciliacion
         invalidar_burbujas_conciliacion()
         return HttpResponseRedirect(
-            reverse("operaciones:carga_sap_detalle", kwargs={"pk": carga.pk})
+            reverse("operaciones:mb51_detalle", kwargs={"pk": carga.pk})
         )
 
 
@@ -334,15 +342,15 @@ def descargar_plantilla_sap(request):
     wb.save(resp)
     return resp
 # ------------------------------------------------------------------ historial
-class HistorialCargaSAPView(QuerystringMixin, RolRequeridoMixin, ListView):
+class HistorialMb51View(QuerystringMixin, RolRequeridoMixin, ListView):
     roles_permitidos = ROLES_ALMACEN
-    model = CargaSAP
-    template_name = "operaciones/carga_sap_historial.html"
+    model = Mb51
+    template_name = "operaciones/mb51_historial.html"
     context_object_name = "cargas"
     paginate_by = 25
 
     def get_queryset(self):
-        qs = CargaSAP.objects.select_related("usuario").order_by("-fecha", "-pk")
+        qs = Mb51.objects.select_related("usuario").order_by("-fecha", "-pk")
         g = self.request.GET
 
         desde = g.get("desde", "").strip()
@@ -385,7 +393,11 @@ class HistorialCargaSAPView(QuerystringMixin, RolRequeridoMixin, ListView):
         # Errores por causa, contando ÓRDENES distintas
         filas = (
             RegistroSAP.objects
-            .filter(carga_id__in=ids, estado=E.ERROR)
+            .filter(
+                carga_id__in=ids,
+                estado=E.ERROR,
+                codigo_producto__in=services_sap.cfg.MATERIALES_CONCILIABLES,
+            )
             .values("carga_id", "tipo_error")
             .annotate(n=Count("numero_orden", distinct=True))
             .order_by("-n")
@@ -403,7 +415,10 @@ class HistorialCargaSAPView(QuerystringMixin, RolRequeridoMixin, ListView):
         estados = defaultdict(lambda: defaultdict(set))
         for cid, orden, est in (
             RegistroSAP.objects
-            .filter(carga_id__in=ids)
+            .filter(
+                carga_id__in=ids,
+                codigo_producto__in=services_sap.cfg.MATERIALES_CONCILIABLES,
+            )
             .exclude(estado=E.IGNORADO)
             .order_by()
             .values_list("carga_id", "numero_orden", "estado")
@@ -430,14 +445,14 @@ class HistorialCargaSAPView(QuerystringMixin, RolRequeridoMixin, ListView):
         ctx["cargas"] = cargas
 
         return ctx
-class CargaSAPDetalleView(QuerystringMixin, RolRequeridoMixin, DetailView):
+class Mb51DetalleView(QuerystringMixin, RolRequeridoMixin, DetailView):
     roles_permitidos = ROLES_ALMACEN
-    model = CargaSAP
-    template_name = "operaciones/carga_sap_detalle.html"
+    model = Mb51
+    template_name = "operaciones/mb51_detalle.html"
     context_object_name = "carga"
 
     def get_queryset(self):
-        return CargaSAP.objects.select_related("usuario")
+        return Mb51.objects.select_related("usuario")
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -448,7 +463,13 @@ class CargaSAPDetalleView(QuerystringMixin, RolRequeridoMixin, DetailView):
         q = g.get("q", "").strip()
 
         # Los registros antiguos IGNORADO no se mezclan con los nuevos estados.
-        base = self.object.registros.exclude(estado=E.IGNORADO)
+        base = (
+            self.object.registros
+            .exclude(estado=E.IGNORADO)
+            .filter(
+                codigo_producto__in=services_sap.cfg.MATERIALES_CONCILIABLES
+            )
+        )
 
         ordenes_error, ordenes_ok, ordenes_nc = clasificar_ordenes(base)
 
@@ -510,7 +531,7 @@ class CargaSAPDetalleView(QuerystringMixin, RolRequeridoMixin, DetailView):
             .order_by("-n")
         )
 
-        # Alertas de TODO el archivo (ajustes, fuera de alcance, sin orden...).
+        # Alertas únicamente de movimientos permitidos.
         alertas = services_sap.alertas_carga(self.object)
 
         ctx.update(
@@ -550,7 +571,7 @@ class ConciliacionSAPView(
         g = self.request.GET
         E = RegistroSAP.Estado
 
-        ultima = CargaSAP.objects.order_by("-fecha", "-pk").first()
+        ultima = Mb51.objects.order_by("-fecha", "-pk").first()
         carga_sel = g.get("carga") or (str(ultima.pk) if ultima else "")
         tipo = g.get("tipo", "").strip()
         estado = g.get("estado", "").strip().upper()
@@ -559,7 +580,8 @@ class ConciliacionSAPView(
 
         # Todos los registros de la carga (sin filtros): sirve para ver la orden completa
         base_carga = RegistroSAP.objects.filter(
-            carga_id=int(carga_sel) if carga_sel.isdigit() else 0
+            carga_id=int(carga_sel) if carga_sel.isdigit() else 0,
+            codigo_producto__in=services_sap.cfg.MATERIALES_CONCILIABLES,
         )
         # Órdenes que tienen al menos un material con error (en toda la carga)
         ordenes_con_error = base_carga.filter(estado=E.ERROR).values("numero_orden")
@@ -639,11 +661,24 @@ class ConciliacionSAPView(
                    .order_by("fila"))
         ordenes = services_sap.agrupar_por_orden(detalle, lista)
 
+        docs = defaultdict(set)
+        for orden, material, documento in (
+            MovimientoSAP.objects
+            .filter(carga_id=int(carga_sel) if carga_sel.isdigit() else 0, orden__in=lista)
+            .exclude(documento="")
+            .values_list("orden", "material", "documento")
+        ):
+            docs[(orden, material)].add(documento)
+
+        for o in ordenes:
+            for r in o["materiales"]:
+                r.documento_material = ", ".join(sorted(docs.get((r.numero_orden, r.codigo_producto), [])))
+
         ctx.update(
             page_obj=page_obj,
             ordenes=ordenes,
             categorias=Categoria.objects.exclude(prefijo="").order_by("nombre"),
-            cargas=CargaSAP.objects.order_by("-fecha", "-pk")[:30],
+            cargas=Mb51.objects.order_by("-fecha", "-pk")[:30],
             tipos_error=[
                 {"codigo": k, "label": v}
                 for k, v in services_sap.TIPOS_ERROR.items()
@@ -702,7 +737,8 @@ class ConsultaOrdenView(RolRequeridoMixin, TemplateView):
             RegistroSAP.objects
             .filter(
                 Q(numero_orden=operacion.numero_orden)
-                | Q(operacion=operacion)
+                | Q(operacion=operacion),
+                codigo_producto__in=services_sap.cfg.MATERIALES_CONCILIABLES,
             )
             .exclude(estado=IGN)
             .select_related(
@@ -758,9 +794,9 @@ class ConsultaOrdenView(RolRequeridoMixin, TemplateView):
             if u and u.numero_serie:
                 # Medidor
                 m.identificador_consulta = (
-                    f"{u.numero_serie} / {u.codigo}"
+                    f"{u.numero_serie} / {m.producto.codigo_producto}"
                 )
-                m.tipo_identificador = "Serie / código de unidad"
+                m.tipo_identificador = "Serie / código de Material"
 
                 m.sap = (
                     por_serie.get(self._n(u.numero_serie))
@@ -769,15 +805,17 @@ class ConsultaOrdenView(RolRequeridoMixin, TemplateView):
 
             elif u:
                 # Regulador, válvula
-                m.identificador_consulta = u.codigo
-                m.tipo_identificador = "Código de unidad"
+                m.identificador_consulta = ( 
+                    f"{u.codigo} / {m.producto.codigo_producto}"
+                )
+                m.tipo_identificador = "Código de unidad / Código de Material"
 
                 m.sap = por_unidad.get(self._n(u.codigo))
 
             else:
                 # Material por cantidad
                 m.identificador_consulta = (
-                    m.producto.codigo_producto
+                    f"{m.producto.codigo_producto}"
                 )
                 m.tipo_identificador = "Código de producto"
 
@@ -843,7 +881,10 @@ class ConsultaOrdenView(RolRequeridoMixin, TemplateView):
 
                 "registros": (
                     RegistroSAP.objects
-                    .filter(filtro)
+                    .filter(
+                        filtro,
+                        codigo_producto__in=services_sap.cfg.MATERIALES_CONCILIABLES,
+                    )
                     .select_related("carga")
                     .order_by("-carga__fecha")
                 ),
@@ -1285,7 +1326,13 @@ class ErroresActualesView(QuerystringMixin, RolRequeridoMixin, TemplateView):
                        dias=services_sap.DIAS_GRACIA_SAP)
             return ctx
 
-        base = RegistroSAP.objects.select_related("carga", "tecnico", "producto", "resuelto_en")
+        base = (
+            RegistroSAP.objects
+            .select_related("carga", "tecnico", "producto", "resuelto_en")
+            .filter(
+                codigo_producto__in=services_sap.cfg.MATERIALES_CONCILIABLES
+            )
+        )
         if vista == "resueltos":
             qs = base.filter(resuelto=True).order_by("-resuelto_en__fecha", "-pk")
         else:

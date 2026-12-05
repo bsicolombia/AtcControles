@@ -11,7 +11,7 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.AddField(
-            model_name='cargasap',
+            model_name='mb51',
             name='filas_neto_cero',
             field=models.PositiveIntegerField(default=0),
         ),

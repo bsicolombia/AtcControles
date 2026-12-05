@@ -10,7 +10,7 @@ from django.db.models import Count
 from openpyxl import load_workbook
 
 from almacen.models import Asignacion, Inventario, Producto, UnidadSerializada
-from operaciones.models import CargaStock, RegistroStock
+from operaciones.models import MB52, RegistroStock
 
 from .config_sap import ErrorConfiguracion, tipos_sin_ods
 
@@ -175,13 +175,13 @@ def procesar_stock(*, archivo, usuario, observaciones=""):
     five = _stock_five(sin_ods_ids)
     cero = {"disp": 0, "asig": 0, "sin_ods": 0}
 
-    carga = CargaStock.objects.create(
+    carga = MB52.objects.create(
         archivo=archivo, nombre_original=archivo.name, hash_archivo=huella,
         usuario=usuario, observaciones=observaciones,
         tipos_sin_ods="; ".join(t.nombre for t in tipos)[:300],
     )
     carga.archivo_repetido = (
-        CargaStock.objects.filter(hash_archivo=huella).exclude(pk=carga.pk).exists()
+        MB52.objects.filter(hash_archivo=huella).exclude(pk=carga.pk).exists()
     )
 
     registros, ok = [], 0

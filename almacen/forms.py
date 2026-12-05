@@ -3,7 +3,7 @@ from django.utils import timezone
 from django.contrib.auth import get_user_model
 import json
 User = get_user_model()
-from operaciones.models import CargaSAP, Operacion, contexto_tipos
+from operaciones.models import Mb51, Operacion, contexto_tipos
 from . import services
 from .models import Categoria, Inventario, Producto, UnidadSerializada
 from django.core.validators import FileExtensionValidator
@@ -209,7 +209,7 @@ class IngresoForm(EstiloMixin, forms.Form):
     # Campo para seleccionar o escribir la remisión
     numero_orden = forms.CharField(
         label="Número de orden",
-        max_length=10,
+        max_length=30,
         required=False,
         widget=forms.TextInput(attrs={
             "inputmode": "numeric",
@@ -218,10 +218,14 @@ class IngresoForm(EstiloMixin, forms.Form):
         }),
     )
     
-    comprobante_imagen = forms.ImageField(
-        label="Foto de la remisión / orden",
+    comprobante_imagen = forms.FileField(
+        label="Comprobante de remisión / orden",
         required=False,
-        help_text="Obligatorio solo si el número de remisión es nuevo."
+        help_text="Adjunte una imagen (JPG, PNG) o un PDF. "
+                "Obligatorio solo si el número de remisión es nuevo.",
+        widget=forms.ClearableFileInput(attrs={
+            "accept": ".jpg,.jpeg,.png,.pdf",
+        }),
     )
     
     fecha_recibo_bsi = forms.DateField(
@@ -318,6 +322,26 @@ class IngresoForm(EstiloMixin, forms.Form):
         
     def clean_numero_orden(self):
         return self.cleaned_data["numero_orden"].strip().upper()
+
+    def clean_comprobante_imagen(self):
+        archivo = self.cleaned_data.get("comprobante_imagen")
+
+        if archivo:
+            extensiones_permitidas = (".jpg", ".jpeg", ".png", ".pdf")
+            nombre = archivo.name.lower()
+
+            if not nombre.endswith(extensiones_permitidas):
+                raise forms.ValidationError(
+                    "Formato no permitido. Adjunte JPG, PNG o PDF."
+                )
+
+            # Límite de 10 MB
+            if archivo.size > 10 * 1024 * 1024:
+                raise forms.ValidationError(
+                    "El archivo no puede superar los 10 MB."
+                )
+
+        return archivo
 
     def clean(self):
         cleaned_data = super().clean()
@@ -1071,7 +1095,7 @@ class MinimoForm(EstiloMixin, forms.ModelForm):
                 attrs={"min": "0", "placeholder": "Cantidad mínima"}
             )
         }
-class CargaSAPForm(forms.Form):
+class Mb51Form(forms.Form):
     archivo = forms.FileField(
         label="Archivo Excel de SAP (.xlsx)",
         help_text="Seleccione un archivo Excel con las columnas requeridas.",
@@ -1105,7 +1129,7 @@ class EntregaForm(forms.Form):
         widget=forms.TextInput(attrs={"placeholder": "Opcional"}),
     )
 
-class CargaInventarioForm(EstiloMixin, forms.Form):
+class Iq09Form(EstiloMixin, forms.Form):
     categoria = forms.ModelChoiceField(
         queryset=Categoria.objects.none(),
         label="Categoría a comparar",
@@ -1137,7 +1161,7 @@ class CargaInventarioForm(EstiloMixin, forms.Form):
             raise forms.ValidationError("El archivo no puede superar 5 MB.")
         return f
 
-class CargaStockForm(EstiloMixin, forms.Form):
+class MB52Form(EstiloMixin, forms.Form):
     archivo = forms.FileField(
         label="Archivo MB52 (.xlsx)",
         widget=forms.FileInput(attrs={"accept": ".xlsx"}),

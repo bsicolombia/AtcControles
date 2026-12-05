@@ -67,12 +67,12 @@ class Migration(migrations.Migration):
             options={'ordering': ['-fecha_operacion', '-id'], 'verbose_name': 'Operación', 'verbose_name_plural': 'Operaciones'},
         ),
         migrations.AddField(
-            model_name='cargasap',
+            model_name='mb51',
             name='filas_ignoradas',
             field=models.PositiveIntegerField(default=0),
         ),
         migrations.AddField(
-            model_name='cargasap',
+            model_name='mb51',
             name='hash_archivo',
             field=models.CharField(blank=True, db_index=True, max_length=64),
         ),
@@ -114,7 +114,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='registrosap',
             name='resuelto_en',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='errores_resueltos', to='operaciones.cargasap'),
+            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='errores_resueltos', to='operaciones.mb51'),
         ),
         migrations.AddField(
             model_name='registrosap',

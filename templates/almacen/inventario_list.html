@@ -109,6 +109,44 @@
 }
 
 /* =========================================================
+   BANNER DE REMISIÓN
+========================================================= */
+
+.banner-remision {
+    margin-bottom: 7px;
+    padding: 6px 9px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 5px;
+    color: #1e3a5f;
+    font-size: 10px;
+    line-height: 1.5;
+}
+
+.banner-remision strong {
+    font-size: 11px;
+}
+.enlace-remision {
+    color: #1d4ed8;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.enlace-remision:hover {
+    color: #1e40af;
+    text-decoration: underline;
+}
+
+.enlace-remision i {
+    font-size: 10px;
+}
+.banner-remision .rem-bloque + .rem-bloque {
+    margin-top: 3px;
+    padding-top: 3px;
+    border-top: 1px dashed #bfdbfe;
+}
+
+/* =========================================================
    CONTADORES
 ========================================================= */
 
@@ -143,6 +181,15 @@
 
 .contador-card.alerta strong {
     color: #dc2626;
+}
+
+.contador-card.remision {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+}
+
+.contador-card.remision strong {
+    color: #1d4ed8;
 }
 
 /* =========================================================
@@ -268,6 +315,25 @@
     min-width: 53px;
     text-align: center;
     white-space: nowrap;
+}
+
+/* Columnas propias de la remisión */
+
+.tabla-general th.col-remision,
+.tabla-general td.col-remision {
+    background-color: #eff6ff !important;
+}
+
+.tabla-general td.col-remision-detalle {
+    min-width: 130px;
+    font-size: 8px;
+    color: #334155;
+    line-height: 1.3;
+}
+
+.tabla-general .dato-remision {
+    color: #1d4ed8;
+    font-size: 11px;
 }
 
 /* =========================================================
@@ -784,50 +850,50 @@ main,
             type="search"
             name="q"
             value="{{ request.GET.q }}"
-            placeholder="Buscar producto, código o técnico"
+            placeholder="Buscar producto, código o número de remisión"
         >
     </div>
 
-<select
-    class="input"
-    name="tecnico"
-    onchange="this.form.submit()"
->
-    <option value="">Todos los técnicos</option>
+    <select
+        class="input"
+        name="tecnico"
+        onchange="this.form.submit()"
+    >
+        <option value="">Todos los técnicos</option>
 
-    {% for tecnico in tecnicos_lista %}
+        {% for tecnico in tecnicos_lista %}
+            <option
+                value="{{ tecnico.pk }}"
+                {% if tecnico_sel == tecnico.pk|stringformat:"s" %}
+                    selected
+                {% endif %}
+            >
+                {{ tecnico.get_full_name|default:tecnico.username|upper }}
+            </option>
+        {% endfor %}
+    </select>
+
+    <select
+        class="input"
+        name="comparacion"
+        onchange="this.form.submit()"
+    >
+        <option value="">Todos: SAP y CICB</option>
+
         <option
-            value="{{ tecnico.pk }}"
-            {% if tecnico_sel == tecnico.pk|stringformat:"s" %}
-                selected
-            {% endif %}
+            value="coinciden"
+            {% if comparacion_sel == "coinciden" %}selected{% endif %}
         >
-            {{ tecnico.get_full_name|default:tecnico.username|upper }}
+            ✓ SAP y CICB coinciden
         </option>
-    {% endfor %}
-</select>
-    
-<select
-    class="input"
-    name="comparacion"
-    onchange="this.form.submit()"
->
-    <option value="">Todos: SAP y CICB</option>
 
-    <option
-        value="coinciden"
-        {% if comparacion_sel == "coinciden" %}selected{% endif %}
-    >
-        ✓ SAP y CICB coinciden
-    </option>
-
-    <option
-        value="diferentes"
-        {% if comparacion_sel == "diferentes" %}selected{% endif %}
-    >
-        ✕ SAP y CICB diferentes
-    </option>
-</select>
+        <option
+            value="diferentes"
+            {% if comparacion_sel == "diferentes" %}selected{% endif %}
+        >
+            ✕ SAP y CICB diferentes
+        </option>
+    </select>
 
 
     {% if not tecnico_sel %}
@@ -858,53 +924,138 @@ main,
 
 </form>
 
-{% if not tecnico_sel %}
+<div class="acciones-exportacion">
 
-<div class="resumen-contadores">
+    {% if tecnico_sel %}
 
-    <div class="contador-card">
-        <span>Materiales encontrados</span>
-        <strong>{{ total_productos }}</strong>
-    </div>
+        <a
+            class="btn btn-secundario"
+            href="{% url 'almacen:inventario_tecnico_excel' %}?{{ request.GET.urlencode }}"
+        >
+            <i class="bi bi-file-earmark-excel"></i>
+            Descargar técnico Excel
+        </a>
 
-    <div class="contador-card">
-        <span>Materiales encontrados VANTI</span>
-        <strong>{{ total_productos_vanti }}</strong>
-    </div>
+        <a href="{% url 'almacen:inventario_tecnico_pdf' %}?{{ request.GET.urlencode }}"
+           target="_blank"
+           class="btn btn-secundario">
+            Ver / Imprimir PDF
+        </a>
 
-    <div class="contador-card">
-        <span>Total recibido</span>
-        <strong>{{ total_recibido }}</strong>
-    </div>
+    {% else %}
 
-    <div class="contador-card">
-        <span>Disponible en CICB</span>
-        <strong>{{ total_existencias }}</strong>
-    </div>
+        <a
+            class="btn btn-secundario"
+            href="{% url 'almacen:inventario_excel' %}?{{ request.GET.urlencode }}"
+        >
+            <i class="bi bi-file-earmark-excel"></i>
+            Descargar inventario Excel
+        </a>
 
-    <div class="contador-card">
-        <span>Disponible para VANTI</span>
-        <strong>{{ total_disponible_vanti }}</strong>
-    </div>
+        <a href="{% url 'almacen:inventario_pdf' %}?{{ request.GET.urlencode }}"
+           target="_blank"
+           class="btn btn-secundario">
+            Ver / Imprimir PDF
+        </a>
 
-    <div class="contador-card alerta">
-        <span>Material dañado</span>
-        <strong>{{ total_danado }}</strong>
-    </div>
-
-    <div class="contador-card">
-        <span>Asignado a técnicos</span>
-        <strong>{{ total_asignado }}</strong>
-    </div>
+    {% endif %}
 
 </div>
 
+
+{% if not tecnico_sel %}
+
+    <!-- ======================================================
+         DATOS DE LA REMISIÓN BUSCADA
+    ====================================================== -->
+
+    {% if remisiones_busqueda %}
+        <div class="banner-remision">
+            {% for r in remisiones_busqueda %}
+                <div class="rem-bloque">
+                    {% if r.comprobante_imagen %}
+                    <a
+                        href="{{ r.comprobante_imagen.url }}"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="enlace-remision"
+                        title="Abrir comprobante de la remisión {{ r.numero_remision }}"
+                    >
+                        <strong>
+                            <i class="bi bi-image"></i>
+                            Remisión {{ r.numero_remision }}
+                            <i class="bi bi-box-arrow-up-right"></i>
+                        </strong>
+                    </a>
+                {% else %}
+                    <strong>
+                        Remisión {{ r.numero_remision }}
+                        <span style="color:#dc2626;font-size:9px;">
+                            (Sin comprobante)
+                        </span>
+                    </strong>
+                {% endif %}
+
+                · Recibo BSI: {{ r.fecha_recibo_bsi|date:"d/m/Y"|default:"—" }}
+                · Recogido por: {{ r.recogido_por|default:"—" }}
+                · Recibido en almacén por: {{ r.recibido_almacen_por|default:"—" }}
+                </div>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+
+    <!-- ======================================================
+         CONTADORES
+    ====================================================== -->
+
+    <div class="resumen-contadores">
+
+        {% if remisiones_busqueda %}
+            <div class="contador-card remision">
+                <span>Recibido en la remisión</span>
+                <strong>{{ total_recibido_remision }}</strong>
+            </div>
+        {% endif %}
+
+        <div class="contador-card">
+            <span>Materiales encontrados</span>
+            <strong>{{ total_productos }}</strong>
+        </div>
+
+        <div class="contador-card">
+            <span>Materiales encontrados VANTI</span>
+            <strong>{{ total_productos_vanti }}</strong>
+        </div>
+
+        <div class="contador-card">
+            <span>Total recibido</span>
+            <strong>{{ total_recibido }}</strong>
+        </div>
+
+        <div class="contador-card">
+            <span>Disponible en CICB</span>
+            <strong>{{ total_existencias }}</strong>
+        </div>
+
+        <div class="contador-card">
+            <span>Disponible para VANTI</span>
+            <strong>{{ total_disponible_vanti }}</strong>
+        </div>
+
+        <div class="contador-card alerta">
+            <span>Material dañado</span>
+            <strong>{{ total_danado }}</strong>
+        </div>
+
+        <div class="contador-card">
+            <span>Asignado a técnicos</span>
+            <strong>{{ total_asignado }}</strong>
+        </div>
+
+    </div>
+
 {% endif %}
-
-
-<!-- ======================================================
-     VISTA CONSOLIDADA POR TÉCNICO
-====================================================== -->
 
 
 <!-- ======================================================
@@ -989,8 +1140,6 @@ main,
                                             </span>
                                         </div>
 
-                                        <!-- Sin botón de instalar/devolver -->
-
                                     </div>
                                 </td>
 
@@ -999,24 +1148,24 @@ main,
                                 </td>
 
                                 {% for celda in tecnico_data.filas.ASIGNADOS %}
-    <td class="valor asignado">
-        {% if celda.url %}
-            <a href="{{ celda.url }}" class="enlace-cantidad">
-                {% if celda.cantidad > 0 %}
-                    <strong>{{ celda.cantidad }}</strong>
-                {% else %}
-                    <span class="cero">0</span>
-                {% endif %}
-            </a>
-        {% else %}
-            {% if celda.cantidad > 0 %}
-                <strong>{{ celda.cantidad }}</strong>
-            {% else %}
-                <span class="cero">0</span>
-            {% endif %}
-        {% endif %}
-    </td>
-{% endfor %}
+                                    <td class="valor asignado">
+                                        {% if celda.url %}
+                                            <a href="{{ celda.url }}" class="enlace-cantidad">
+                                                {% if celda.cantidad > 0 %}
+                                                    <strong>{{ celda.cantidad }}</strong>
+                                                {% else %}
+                                                    <span class="cero">0</span>
+                                                {% endif %}
+                                            </a>
+                                        {% else %}
+                                            {% if celda.cantidad > 0 %}
+                                                <strong>{{ celda.cantidad }}</strong>
+                                            {% else %}
+                                                <span class="cero">0</span>
+                                            {% endif %}
+                                        {% endif %}
+                                    </td>
+                                {% endfor %}
                             </tr>
 
                             <!-- INSTALADO SEGÚN CICB -->
@@ -1026,24 +1175,24 @@ main,
                                 </td>
 
                                 {% for celda in tecnico_data.filas.CICB %}
-    <td class="valor">
-        {% if celda.url %}
-            <a href="{{ celda.url }}" class="enlace-cantidad">
-                {% if celda.cantidad > 0 %}
-                    <strong>{{ celda.cantidad }}</strong>
-                {% else %}
-                    <span class="cero">0</span>
-                {% endif %}
-            </a>
-        {% else %}
-            {% if celda.cantidad > 0 %}
-                <strong>{{ celda.cantidad }}</strong>
-            {% else %}
-                <span class="cero">0</span>
-            {% endif %}
-        {% endif %}
-    </td>
-{% endfor %}
+                                    <td class="valor">
+                                        {% if celda.url %}
+                                            <a href="{{ celda.url }}" class="enlace-cantidad">
+                                                {% if celda.cantidad > 0 %}
+                                                    <strong>{{ celda.cantidad }}</strong>
+                                                {% else %}
+                                                    <span class="cero">0</span>
+                                                {% endif %}
+                                            </a>
+                                        {% else %}
+                                            {% if celda.cantidad > 0 %}
+                                                <strong>{{ celda.cantidad }}</strong>
+                                            {% else %}
+                                                <span class="cero">0</span>
+                                            {% endif %}
+                                        {% endif %}
+                                    </td>
+                                {% endfor %}
                             </tr>
 
                             <!-- INSTALADOS POR SAP -->
@@ -1074,24 +1223,24 @@ main,
                                 </td>
 
                                 {% for celda in tecnico_data.filas.DEBE_TENER %}
-    <td class="valor debe-valor">
-        {% if celda.url %}
-            <a href="{{ celda.url }}" class="enlace-cantidad">
-                {% if celda.cantidad > 0 %}
-                    <strong>{{ celda.cantidad }}</strong>
-                {% else %}
-                    <span class="cero">0</span>
-                {% endif %}
-            </a>
-        {% else %}
-            {% if celda.cantidad > 0 %}
-                <strong>{{ celda.cantidad }}</strong>
-            {% else %}
-                <span class="cero">0</span>
-            {% endif %}
-        {% endif %}
-    </td>
-{% endfor %}
+                                    <td class="valor debe-valor">
+                                        {% if celda.url %}
+                                            <a href="{{ celda.url }}" class="enlace-cantidad">
+                                                {% if celda.cantidad > 0 %}
+                                                    <strong>{{ celda.cantidad }}</strong>
+                                                {% else %}
+                                                    <span class="cero">0</span>
+                                                {% endif %}
+                                            </a>
+                                        {% else %}
+                                            {% if celda.cantidad > 0 %}
+                                                <strong>{{ celda.cantidad }}</strong>
+                                            {% else %}
+                                                <span class="cero">0</span>
+                                            {% endif %}
+                                        {% endif %}
+                                    </td>
+                                {% endfor %}
                             </tr>
 
                             <!-- SEPARADOR -->
@@ -1136,6 +1285,12 @@ main,
                             <th>Código</th>
                             <th>Material</th>
                             <th>Tipo material</th>
+
+                            {% if remisiones_busqueda %}
+                                <th class="num col-remision">Recibido en<br>remisión</th>
+                                <th class="col-remision">Detalle de lo<br>recibido</th>
+                            {% endif %}
+
                             <th class="num">Total<br>recibido</th>
                             <th class="num">Disponible<br>CICB</th>
                             <th class="num">Cantidad disponible<br>para VANTI</th>
@@ -1181,6 +1336,15 @@ main,
                                     {% endif %}
                                 </td>
 
+                                {% if remisiones_busqueda %}
+                                    <td class="num col-remision">
+                                        <strong class="dato-remision">{{ i.rem_recibido }}</strong>
+                                    </td>
+                                    <td class="col-remision col-remision-detalle">
+                                        {{ i.rem_detalle }}
+                                    </td>
+                                {% endif %}
+
                                 <td class="num">{{ i.total|default:0 }}</td>
 
                                 <td class="num">
@@ -1189,7 +1353,7 @@ main,
                                     </strong>
                                 </td>
 
-                                <!-- NUEVA: Cantidad disponible para VANTI -->
+                                <!-- Cantidad disponible para VANTI -->
                                 <td class="num">
                                     {% if i.disponible_vanti > 0 %}
                                         <strong class="dato-principal">{{ i.disponible_vanti }}</strong>
@@ -1223,8 +1387,6 @@ main,
                                         <span class="cero">0</span>
                                     {% endif %}
                                 </td>
-
-                                
 
                                 <!-- CICB -->
                                 <td class="cantidad {% if i.five == i.sap %}coincide{% else %}no-coincide{% endif %}">

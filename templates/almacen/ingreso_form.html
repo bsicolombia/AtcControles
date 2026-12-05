@@ -134,7 +134,38 @@
     .ivt-caja { display:grid; grid-template-columns: 1fr 1fr auto auto; gap:8px; align-items:center; margin-bottom:8px; }
     .ivt-caja .ivt-rango { color:#2d6a4f; font-weight:700; white-space:nowrap; }
     @media (max-width:600px){ .ivt-caja { grid-template-columns: 1fr 1fr; } }
+.generador-seriales {
+    margin: 12px 0 16px;
+    padding: 13px;
+    border: 1px solid #cfe2d5;
+    border-radius: 9px;
+    background: #f0f8f2;
+}
 
+.generador-seriales-fila {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.generador-seriales-fila input {
+    flex: 1;
+    min-width: 180px;
+}
+
+#mensaje-generador-seriales {
+    margin-top: 9px;
+}
+
+#mensaje-generador-seriales.error {
+    color: #b42318;
+}
+
+#mensaje-generador-seriales.exito {
+    color: #237447;
+    font-weight: 700;
+}
     #bloque-material,
 #bloque-ivt {
     width: 100%;
@@ -503,6 +534,37 @@
                         {{ form.numeros_serie.label }}
                     </label>
 
+                    <div class="generador-seriales">
+                    <div style="font-weight:700;margin-bottom:10px">
+                        Generar seriales consecutivos
+                    </div>
+
+                    <div class="generador-seriales-fila">
+                        <input
+                            type="text"
+                            id="serial-inicial"
+                            class="input"
+                            inputmode="numeric"
+                            pattern="[0-9]*"
+                            autocomplete="off"
+                            placeholder="Serial inicial"
+                        >
+
+                        <button
+                            type="button"
+                            id="btn-generar-seriales"
+                            class="btn btn-secundario"
+                        >
+                            <i class="bi bi-list-ol"></i>
+                            Generar consecutivos
+                        </button>
+                    </div>
+
+                    <div id="mensaje-generador-seriales" class="seriales-ayuda">
+                        Escribe el primer serial. La cantidad se tomará del campo Cantidad.
+                    </div>
+                </div>
+
                     {{ form.numeros_serie }}
 
                     <div class="seriales-ayuda">Escriba un número de serie por línea.</div>
@@ -594,6 +656,9 @@ document.addEventListener("DOMContentLoaded", function () {
     const cantidad = document.getElementById("id_cantidad");
     const seriales = document.getElementById("id_numeros_serie");
     const productoInfo = document.getElementById("producto-info");
+    const serialInicial = document.getElementById("serial-inicial");
+    const btnGenerarSeriales = document.getElementById("btn-generar-seriales");
+    const mensajeGenerador = document.getElementById("mensaje-generador-seriales");
     const codigoAutomatico = document.getElementById("codigo-automatico");
     const serialesSeccion = document.getElementById("seriales-seccion");
     const contadorSeriales = document.getElementById("contador-seriales");
@@ -635,6 +700,86 @@ document.addEventListener("DOMContentLoaded", function () {
             }
         }
     }
+
+    // ==========================================
+    // GENERADOR DE SERIALES CONSECUTIVOS
+    // ==========================================
+
+    function mostrarMensajeGenerador(mensaje, tipo = "") {
+        mensajeGenerador.textContent = mensaje;
+        mensajeGenerador.className = "seriales-ayuda";
+
+        if (tipo) {
+            mensajeGenerador.classList.add(tipo);
+        }
+    }
+
+    btnGenerarSeriales.addEventListener("click", function () {
+
+        const inicialTexto = serialInicial.value.trim();
+        const total = Number(cantidad.value);
+
+        if (!/^[0-9]+$/.test(inicialTexto)) {
+            mostrarMensajeGenerador(
+                "Escribe un serial inicial válido, únicamente con números.",
+                "error"
+            );
+            serialInicial.focus();
+            return;
+        }
+
+        if (!Number.isInteger(total) || total < 1) {
+            mostrarMensajeGenerador(
+                "Primero debes indicar una cantidad válida.",
+                "error"
+            );
+            cantidad.focus();
+            return;
+        }
+
+        // Evita generar accidentalmente listas demasiado grandes.
+        if (total > 10000) {
+            mostrarMensajeGenerador(
+                "Para generar más de 10.000 seriales, realiza el ingreso por partes.",
+                "error"
+            );
+            return;
+        }
+
+        try {
+            const inicial = BigInt(inicialTexto);
+            const ancho = inicialTexto.length;
+
+            const lista = [];
+
+            for (let i = 0; i < total; i++) {
+                const numero = inicial + BigInt(i);
+
+                lista.push(
+                    numero.toString().padStart(ancho, "0")
+                );
+            }
+
+            // Coloca los seriales en el campo que ya valida Django.
+            seriales.value = lista.join("\n");
+
+            actualizarContador();
+
+            mostrarMensajeGenerador(
+                "Se generaron " + total +
+                " seriales consecutivos. Revisa la lista antes de guardar.",
+                "exito"
+            );
+
+            seriales.focus();
+
+        } catch (error) {
+            mostrarMensajeGenerador(
+                "No fue posible generar la secuencia. Verifica el serial inicial.",
+                "error"
+            );
+        }
+    });
 
     function limpiarInformacion() {
         productoInfo.classList.remove("visible");

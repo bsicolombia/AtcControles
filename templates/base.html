@@ -283,22 +283,22 @@
             {% if es_admin or es_coordinador %}
                 <details class="nav-seccion" data-nav="carga-sap">
                     <summary class="nav-grupo">
-                        <span>7. Carga SAP INSTALACIÓN</span>
+                        <span>7. Carga SAP MB51</span>
                         <span class="nav-flecha">⌄</span>
                     </summary>
 
                     <div class="nav-submenu">
 
-                        <a href="{% url 'operaciones:carga_sap' %}"
-                        class="{% if u == 'carga_sap' %}activo{% endif %}">
+                        <a href="{% url 'operaciones:mb51' %}"
+                        class="{% if u == 'mb51' %}activo{% endif %}">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                                 <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.4 2.4-2.6-.6-.6-2.6z"/>
                             </svg>
                             A. Carga SAP MB51
                         </a>
 
-                        <a href="{% url 'operaciones:carga_sap_historial' %}"
-                        class="{% if u == 'carga_sap_historial' %}activo{% endif %}">
+                        <a href="{% url 'operaciones:mb51_historial' %}"
+                        class="{% if u == 'mb51_historial' %}activo{% endif %}">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                                 <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
                                 <path d="M3 3v5h5M12 7v5l3 2"/>
@@ -314,21 +314,21 @@
             {% if es_admin or es_coordinador %}
                 <details class="nav-seccion" data-nav="carga-almacen">
                     <summary class="nav-grupo">
-                        <span>8. Carga SAP Almacen</span>
+                        <span>8. Carga SAP Almacen IQ09/MB52</span>
                         <span class="nav-flecha">⌄</span>
                     </summary>
 
                     <div class="nav-submenu">
-                        <a href="{% url 'almacen:carga_inventario' %}" class="{% if u == 'carga_inventario' %}activo{% endif %}">
+                        <a href="{% url 'almacen:iq09' %}" class="{% if u == 'iq09' %}activo{% endif %}">
                             A. Carga IQ09 (medidores)
                         </a>
-                        <a href="{% url 'almacen:carga_inventario_historial' %}" class="{% if u == 'carga_inventario_historial' %}activo{% endif %}">
+                        <a href="{% url 'almacen:iq09_historial' %}" class="{% if u == 'iq09_historial' %}activo{% endif %}">
                             B. Historial IQ09
                         </a>
-                        <a href="{% url 'almacen:carga_stock' %}" class="{% if u == 'carga_stock' %}activo{% endif %}">
+                        <a href="{% url 'almacen:mb52' %}" class="{% if u == 'mb52' %}activo{% endif %}">
                             C. Carga MB52 (stock)
                         </a>
-                        <a href="{% url 'almacen:carga_stock_historial' %}" class="{% if u == 'carga_stock_historial' %}activo{% endif %}">
+                        <a href="{% url 'almacen:mb52_historial' %}" class="{% if u == 'mb52_historial' %}activo{% endif %}">
                             D. Historial MB52
                         </a>
 
@@ -515,8 +515,8 @@
 {% include "_burbuja_inconsistencias.html" %}
 {% include "_burbuja_sin_ods.html" %}
 {% include "_burbuja_stock.html" %}
-{% include "_burbuja_almacen.html" %}
-{% include "_burbuja_sap.html" %}
+{% include "_burbuja_iq09.html" %}
+{% include "_burbuja_sapmb51.html" %}
 {% include "_burbujas_comun.html" %}
 {% endwith %}
 {% endblock %}

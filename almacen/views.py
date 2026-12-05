@@ -2,14 +2,14 @@ from operaciones import services_sap
 from .context_processors import invalidar_burbujas_conciliacion, invalidar_burbuja_sin_ods
 from .sin_ods import ordenes_sin_ods_qs, con_cantidades
 from django.db.models.functions import Upper, Trim
-from . import conciliacion_stock
-from .forms import CargaStockForm
-from operaciones.models import CargaStock, RegistroStock
+from . import conciliacion_mb52
+from .forms import MB52Form
+from operaciones.models import MB52, RegistroStock
 from django.db.models.functions import Abs
 import logging
-from . import conciliacion_inventario
-from .forms import CargaInventarioForm
-from operaciones.models import CargaInventario, RegistroInventario
+from . import conciliacion_iq09
+from .forms import Iq09Form
+from operaciones.models import Iq09, RegistroInventario
 from operaciones.actividad import registrar
 from operaciones.models import RegistroActividad
 from .tokens import nuevo_token, token_valido, consumir_token
@@ -29,7 +29,7 @@ from django.http import HttpResponseRedirect
 from django.db.models import F, Q, Exists, OuterRef
 from django.views import View
 from .tokens import nuevo_token, token_para_render, consumir_token, devolver_token
-from operaciones.models import CargaSAP, Operacion, contexto_tipos
+from operaciones.models import Mb51, Operacion, contexto_tipos
 from django.views.generic import (
     CreateView,
     DetailView,
@@ -87,15 +87,15 @@ from .models import (
     Producto,
     UnidadSerializada,
 )
-from operaciones.models import CargaSAP, Operacion
-from .forms import CargaSAPForm
+from operaciones.models import Mb51, Operacion
+from .forms import Mb51Form
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from io import BytesIO
-from operaciones.models import CargaSAP, RegistroSAP
+from operaciones.models import Mb51, RegistroSAP
 from django.db.models import Sum
 from django.db.models import Min, Max
 from .etiquetas import ETIQUETAS_ERRORES
@@ -328,7 +328,7 @@ def _five_total_por_producto():
 
 def _sap_total_por_producto():
     """Total reportado por SAP en la última carga, agrupado por producto."""
-    ultima_carga = CargaSAP.objects.order_by("-fecha", "-pk").first()
+    ultima_carga = Mb51.objects.order_by("-fecha", "-pk").first()
 
     if not ultima_carga:
         return {}
@@ -346,7 +346,90 @@ def _sap_total_por_producto():
 
     return {r["producto_id"]: r["total"] or 0 for r in registros}
 
+def _f(d):
+    return d.strftime("%d/%m/%Y") if d else ""
 
+
+def _remisiones_busqueda(q):
+    """Remisiones cuyo número coincide con lo buscado."""
+    q = (q or "").strip()
+    if not q:
+        return []
+    return list(
+        RemisionIngreso.objects
+        .filter(numero_remision__icontains=q)
+        .order_by("-fecha_registro")
+    )
+
+
+def _recibido_por_remision(remisiones):
+    """
+    producto_id -> lo que llegó SOLO en esas remisiones.
+    - Por cantidad: suma de movimientos de ingreso.
+    - Serializados: unidades de la remisión, por estado actual.
+    """
+    ids = [r.pk for r in remisiones]
+    datos = {}
+    if not ids:
+        return datos
+
+    def fila(pid):
+        return datos.setdefault(pid, {
+            "recibido": 0, "disponible": 0,
+            "asignado": 0, "instalado": 0, "danado": 0,
+        })
+
+    movs = (
+        MovimientoInventario.objects
+        .filter(
+            remision_id__in=ids,
+            producto__tipo_inventario=Producto.TipoInventario.CANTIDAD,
+        )
+        .values("producto_id")
+        .annotate(t=Sum("cantidad"))
+    )
+    for m in movs:
+        fila(m["producto_id"])["recibido"] += m["t"] or 0
+
+    E = UnidadSerializada.Estado
+    mapa = {
+        E.DISPONIBLE: "disponible", E.ASIGNADO: "asignado",
+        E.INSTALADO: "instalado", E.DAÑADO: "danado",
+    }
+    unidades = (
+        UnidadSerializada.objects
+        .filter(remision_id__in=ids)
+        .values("producto_id", "estado")
+        .annotate(n=Count("id"))
+    )
+    for u in unidades:
+        f = fila(u["producto_id"])
+        f["recibido"] += u["n"]
+        clave = mapa.get(u["estado"])
+        if clave:
+            f[clave] += u["n"]
+
+    return datos
+
+
+def _anotar_remision(inventarios, q):
+    """Agrega rem_* a cada inventario. Devuelve las remisiones encontradas."""
+    remisiones = _remisiones_busqueda(q)
+    datos = _recibido_por_remision(remisiones)
+
+    for inv in inventarios:
+        d = datos.get(inv.producto_id, {})
+        inv.rem_recibido = d.get("recibido", 0)
+        inv.rem_disponible = d.get("disponible", 0)
+        inv.rem_asignado = d.get("asignado", 0)
+        inv.rem_instalado = d.get("instalado", 0)
+        inv.rem_danado = d.get("danado", 0)
+        inv.rem_detalle = (
+            f"{inv.rem_disponible} disp · {inv.rem_asignado} asig · "
+            f"{inv.rem_instalado} inst · {inv.rem_danado} dañ"
+            if inv.producto.es_serializado else "—"
+        )
+    return remisiones
 
 
 def _obtener_datos_sap():
@@ -619,33 +702,18 @@ class InventarioListView(RolRequeridoMixin, BuscarMixin, ListView):
         q = self.request.GET.get("q", "").strip()
 
         if q:
-            # Buscar por número de remisión en movimientos
-            movimientos_remision = MovimientoInventario.objects.filter(
-                producto_id=OuterRef("producto_id"),
-                remision__numero_remision__icontains=q,
-            )
+            remisiones = _remisiones_busqueda(q)
 
-            # Buscar por número de remisión en unidades serializadas
-            unidades_remision = UnidadSerializada.objects.filter(
-                producto_id=OuterRef("producto_id"),
-                remision__numero_remision__icontains=q,
-            )
-
-            qs = (
-                qs.annotate(
-                    tiene_remision_movimiento=Exists(movimientos_remision),
-                    tiene_remision_unidad=Exists(unidades_remision),
-                )
-                .filter(
+            if remisiones:
+                ids_prod = list(_recibido_por_remision(remisiones).keys())
+                qs = qs.filter(producto_id__in=ids_prod)
+            else:
+                qs = qs.filter(
                     Q(producto__nombre__icontains=q)
                     | Q(producto__codigo_producto__icontains=q)
                     | Q(producto__medida__icontains=q)
                     | Q(producto__categoria__nombre__icontains=q)
-                    | Q(tiene_remision_movimiento=True)
-                    | Q(tiene_remision_unidad=True)
                 )
-                .distinct()
-            )
 
         bajo = self.request.GET.get("bajo") == "1"
 
@@ -744,6 +812,12 @@ class InventarioListView(RolRequeridoMixin, BuscarMixin, ListView):
                     inv.producto.codigo_producto or ""
                 ).strip().upper() not in CODIGOS_EXCLUIDOS_VANTI
             ]
+
+            remisiones = _anotar_remision(inventarios, request.GET.get("q", ""))
+            ctx["remisiones_busqueda"] = remisiones
+            ctx["total_recibido_remision"] = sum(
+                inv.rem_recibido for inv in inventarios
+            )
 
             # ---------- TODOS LOS MATERIALES (como antes) ----------
             ctx["total_productos"] = len(inventarios)
@@ -958,6 +1032,8 @@ class IngresoView(FormPageMixin, RolRequeridoMixin, FormView):
                 f"con la remisión {num_orden}."
             )
             self.success_url = reverse("almacen:inventario")
+
+            
 
         registrar(
             self.request, RegistroActividad.Accion.INGRESO, num_orden,
@@ -3523,6 +3599,33 @@ class EntregaDetailView(RolRequeridoMixin, DetailView):
                 "items__asignacion",
             )
         )
+
+from types import SimpleNamespace
+
+class _ItemsVacios:
+    def all(self):
+        return []
+
+
+def _entrega_o_formato(request, pk):
+    """pk == 0 devuelve una planilla en blanco (sin guardar nada)."""
+    if pk == 0:
+        devolucion = request.GET.get("tipo") == "devolucion"
+        return SimpleNamespace(
+            codigo="",
+            tipo=(EntregaMaterial.Tipo.DEVOLUCION if devolucion
+                  else EntregaMaterial.Tipo.ENTREGA),
+            tecnico=None,
+            entregado_por=None,
+            fecha=SimpleNamespace(strftime=lambda formato: ""),
+            items=_ItemsVacios(),
+        )
+    return get_object_or_404(
+        EntregaMaterial.objects
+        .select_related("tecnico", "entregado_por")
+        .prefetch_related("items__producto", "items__unidad"),
+        pk=pk,
+    )
 class EntregaPdfView(RolRequeridoMixin, View):
     """
     PDF carta (2 hojas), igual a la planilla física:
@@ -3547,12 +3650,7 @@ class EntregaPdfView(RolRequeridoMixin, View):
             Table, TableStyle,
         )
 
-        e = get_object_or_404(
-            EntregaMaterial.objects
-            .select_related("tecnico", "entregado_por")
-            .prefetch_related("items__producto", "items__unidad"),
-            pk=pk,
-        )
+        e = _entrega_o_formato(request, pk)
 
         es_devolucion = e.tipo == EntregaMaterial.Tipo.DEVOLUCION
 
@@ -3570,8 +3668,11 @@ class EntregaPdfView(RolRequeridoMixin, View):
 
         nombre_tecnico = escape(str(_nombre(e.tecnico) or ""))
         cedula_tecnico = escape(str(_cedula(e.tecnico) or ""))
-        nombre_asigna = escape(str(_nombre(e.entregado_por) or ""))
+        nombre_asigna = ""
+        cargo_asigna = ""
         fecha_txt = escape(e.fecha.strftime("%d/%m/%Y"))
+
+        asignados = EntregaExcelView._agrupar_items(e)
 
         def _cargo_usuario(u):
             """Cargo del usuario que asigna (campo cargo/puesto/rol)."""
@@ -3588,7 +3689,8 @@ class EntregaPdfView(RolRequeridoMixin, View):
                     return valor.upper()
             return ""
 
-        cargo_asigna = escape(_cargo_usuario(e.entregado_por))
+        # después
+        nombre_asigna = ""
 
         asignados = EntregaExcelView._agrupar_items(e)
 
@@ -3884,7 +3986,7 @@ class EntregaPdfView(RolRequeridoMixin, View):
         ])
 
         response = HttpResponse(buf.getvalue(), content_type="application/pdf")
-        response["Content-Disposition"] = f'inline; filename="{e.codigo}.pdf"'
+        response["Content-Disposition"] = f'inline; filename="{e.codigo or "formato_asignacion"}.pdf"'
         return response
     
 class EntregaExcelView(RolRequeridoMixin, View):
@@ -4019,12 +4121,7 @@ class EntregaExcelView(RolRequeridoMixin, View):
         from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
         from openpyxl.worksheet.pagebreak import Break
 
-        e = get_object_or_404(
-            EntregaMaterial.objects
-            .select_related("tecnico", "entregado_por")
-            .prefetch_related("items__producto", "items__unidad"),
-            pk=pk,
-        )
+        e = _entrega_o_formato(request, pk)
 
         es_devolucion = e.tipo == EntregaMaterial.Tipo.DEVOLUCION
 
@@ -4328,7 +4425,7 @@ class EntregaExcelView(RolRequeridoMixin, View):
             ws.cell(fila, 2, "NOMBRE DE QUIEN ASIGNA:")
             ws.cell(fila, 2).font = fuente_firma
             combinar_si_corresponde(fila, 3, 5)
-            ws.cell(fila, 3, nombre_asigna)
+            ws.cell(fila, 3, nombre_asigna or "________________________")
             ws.cell(fila, 3).font = fuente_item
             ws.cell(fila, 3).alignment = alineacion_centro
 
@@ -4345,7 +4442,8 @@ class EntregaExcelView(RolRequeridoMixin, View):
             ws.cell(fila, 2, "CARGO:")
             ws.cell(fila, 2).font = fuente_firma
             combinar_si_corresponde(fila, 3, 5)
-            ws.cell(fila, 3, "ALMACENISTA")
+            # después
+            ws.cell(fila, 3, "________________________")
             ws.cell(fila, 3).alignment = alineacion_centro
 
             ws.cell(fila, 6, "CARGO:")
@@ -4453,7 +4551,7 @@ class EntregaExcelView(RolRequeridoMixin, View):
             ),
         )
         response["Content-Disposition"] = (
-            f'attachment; filename="{e.codigo}.xlsx"'
+            f'attachment; filename="{e.codigo or "formato_asignacion"}.xlsx"'
         )
         return response
 
@@ -5330,10 +5428,10 @@ class ConsolaView(RolRequeridoMixin, ListView):
         )
         return ctx
 
-class CargaInventarioView(FormPageMixin, RolRequeridoMixin, FormView):
+class Iq09View(FormPageMixin, RolRequeridoMixin, FormView):
     roles_permitidos = ROLES_ALMACEN
-    form_class = CargaInventarioForm
-    template_name = "almacen/carga_inventario_form.html"
+    form_class = Iq09Form
+    template_name = "almacen/iq09_form.html"
     titulo = "Carga IQ09 · medidores"
     subtitulo = "Compara el IQ09 (todos los medidores, en cualquier estado) contra el sistema."
     boton = "Cargar y comparar"
@@ -5342,11 +5440,11 @@ class CargaInventarioView(FormPageMixin, RolRequeridoMixin, FormView):
     def form_valid(self, form):
         d = form.cleaned_data
         try:
-            carga = conciliacion_inventario.procesar_carga(
+            carga = conciliacion_iq09.procesar_carga(
                 archivo=d["archivo"], categoria=d["categoria"],
                 usuario=self.request.user, observaciones=d["observaciones"],
             )
-        except conciliacion_inventario.ErrorArchivo as exc:
+        except conciliacion_iq09.ErrorArchivo as exc:
             form.add_error("archivo", str(exc))
             return self.form_invalid(form)
         except Exception:
@@ -5369,11 +5467,11 @@ class CargaInventarioView(FormPageMixin, RolRequeridoMixin, FormView):
                          "faltantes": carga.faltantes_archivo})
         
         invalidar_burbujas_conciliacion()
-        return redirect("almacen:carga_inventario_detalle", pk=carga.pk)
+        return redirect("almacen:iq09_detalle", pk=carga.pk)
 
 
 @login_required
-def descargar_plantilla_inventario(request):
+def descargar_plantilla_iq09(request):
     wb = Workbook()
     ws = wb.active
     ws.title = "Inventario"
@@ -5381,20 +5479,20 @@ def descargar_plantilla_inventario(request):
     ws.append(["A1234567", "MEDf-G4", ""])
     ws.append(["A1234568", "MED-G4", "DET-00012"])
     resp = HttpResponse(content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    resp["Content-Disposition"] = 'attachment; filename="plantilla_inventario.xlsx"'
+    resp["Content-Disposition"] = 'attachment; filename="plantilla_iq09.xlsx"'
     wb.save(resp)
     return resp
 
 
-class HistorialCargaInventarioView(RolRequeridoMixin, ListView):
+class HistorialIq09View(RolRequeridoMixin, ListView):
     roles_permitidos = ROLES_ALMACEN
-    model = CargaInventario
-    template_name = "almacen/carga_inventario_historial.html"
+    model = Iq09
+    template_name = "almacen/iq09_historial.html"
     context_object_name = "cargas"
     paginate_by = 25
 
     def get_queryset(self):
-        qs = CargaInventario.objects.select_related("usuario", "categoria")
+        qs = Iq09.objects.select_related("usuario", "categoria")
         g = self.request.GET
         if g.get("categoria", "").isdigit():
             qs = qs.filter(categoria_id=int(g["categoria"]))
@@ -5412,10 +5510,10 @@ class HistorialCargaInventarioView(RolRequeridoMixin, ListView):
                    categoria_sel=g.get("categoria", ""), desde=g.get("desde", ""), hasta=g.get("hasta", ""))
         return ctx
 
-class CargaInventarioDetalleView(RolRequeridoMixin, DetailView):
+class Iq09DetalleView(RolRequeridoMixin, DetailView):
     roles_permitidos = ROLES_ALMACEN
-    model = CargaInventario
-    template_name = "almacen/carga_inventario_detalle.html"
+    model = Iq09
+    template_name = "almacen/iq09_detalle.html"
     context_object_name = "carga"
 
     MAPA_VER = {
@@ -5467,7 +5565,7 @@ class CargaInventarioDetalleView(RolRequeridoMixin, DetailView):
         filas = list(self._registros(ver))
 
         for r in filas:
-            r.accion = conciliacion_inventario.ACCIONES.get(
+            r.accion = conciliacion_iq09.ACCIONES.get(
                 r.tipo_error, ""
             )
 
@@ -5546,7 +5644,7 @@ class CargaInventarioDetalleView(RolRequeridoMixin, DetailView):
                 r.get_tipo_error_display() if r.tipo_error else "",
                 r.numero_serie, r.codigo_producto, r.descripcion, r.status_sap, r.orden_sap,
                 r.unidad.get_estado_display() if r.unidad else "",
-                r.detalle, conciliacion_inventario.ACCIONES.get(r.tipo_error, ""),
+                r.detalle, conciliacion_iq09.ACCIONES.get(r.tipo_error, ""),
             ])
         ws.freeze_panes = "A2"
         for col, ancho in zip("ABCDEFGHIJK", (7, 14, 34, 16, 12, 34, 11, 14, 18, 50, 50)):
@@ -5556,10 +5654,10 @@ class CargaInventarioDetalleView(RolRequeridoMixin, DetailView):
         wb.save(resp)
         return resp
 
-class CargaStockView(FormPageMixin, RolRequeridoMixin, FormView):
+class MB52View(FormPageMixin, RolRequeridoMixin, FormView):
     roles_permitidos = ROLES_ALMACEN
-    form_class = CargaStockForm
-    template_name = "almacen/carga_stock_form.html"
+    form_class = MB52Form
+    template_name = "almacen/mb52_form.html"
     titulo = "Carga MB52 · stock por material"
     subtitulo = "Compara el stock que SAP tiene en el almacén contra lo que CICB espera tener."
     boton = "Cargar y comparar"
@@ -5568,11 +5666,11 @@ class CargaStockView(FormPageMixin, RolRequeridoMixin, FormView):
     def form_valid(self, form):
         d = form.cleaned_data
         try:
-            carga = conciliacion_stock.procesar_stock(
+            carga = conciliacion_mb52.procesar_stock(
                 archivo=d["archivo"], usuario=self.request.user,
                 observaciones=d["observaciones"],
             )
-        except conciliacion_stock.ErrorArchivo as exc:
+        except conciliacion_mb52.ErrorArchivo as exc:
             form.add_error("archivo", str(exc))
             return self.form_invalid(form)
         except Exception:
@@ -5593,23 +5691,23 @@ class CargaStockView(FormPageMixin, RolRequeridoMixin, FormView):
                   datos={"archivo": carga.nombre_original, "ok": carga.coinciden,
                          "diferencias": carga.con_diferencia})
         invalidar_burbujas_conciliacion()
-        return redirect("almacen:carga_stock_detalle", pk=carga.pk)
+        return redirect("almacen:mb52_detalle", pk=carga.pk)
 _REGEX_EXCLUIDOS = r"^\s*(" + "|".join(sorted(CODIGOS_EXCLUIDOS_VANTI)) + r")\s*$"
 
-class HistorialCargaStockView(RolRequeridoMixin, ListView):
+class HistorialMB52View(RolRequeridoMixin, ListView):
     roles_permitidos = ROLES_ALMACEN
-    model = CargaStock
-    template_name = "almacen/carga_stock_historial.html"
+    model = MB52
+    template_name = "almacen/mb52_historial.html"
     context_object_name = "cargas"
     paginate_by = 25
 
     def get_queryset(self):
         R = RegistroStock
-        # Mismos criterios que CargaStockDetalleView._base()
+        # Mismos criterios que MB52DetalleView._base()
         vanti = ~Q(_cod__in=CODIGOS_EXCLUIDOS_VANTI)
 
         return (
-            CargaStock.objects
+            MB52.objects
             .select_related("usuario")
             .annotate(
                 total_vanti=Count(
@@ -5635,10 +5733,10 @@ class HistorialCargaStockView(RolRequeridoMixin, ListView):
             )
             .order_by("-fecha", "-pk")
         )
-class CargaStockDetalleView(RolRequeridoMixin, DetailView):
+class MB52DetalleView(RolRequeridoMixin, DetailView):
     roles_permitidos = ROLES_ALMACEN
-    model = CargaStock
-    template_name = "almacen/carga_stock_detalle.html"
+    model = MB52
+    template_name = "almacen/mb52_detalle.html"
     context_object_name = "carga"
 
     FALTANTE = RegistroStock.TipoError.NO_EN_MB52
@@ -5693,7 +5791,7 @@ class CargaStockDetalleView(RolRequeridoMixin, DetailView):
 
         filas = list(self._registros(ver))
         for r in filas:
-            r.accion = conciliacion_stock.ACCIONES.get(r.tipo_error, "")
+            r.accion = conciliacion_mb52.ACCIONES.get(r.tipo_error, "")
 
         base = self._base()
         etiquetas = dict(RegistroStock.TipoError.choices)
@@ -5746,7 +5844,7 @@ class CargaStockDetalleView(RolRequeridoMixin, DetailView):
                 r.five_sin_ods, r.five_total, r.diferencia, r.sap_calidad, r.sap_bloqueado,
                 r.sap_transito,
                 r.get_tipo_error_display() if r.tipo_error else "Coincide",
-                conciliacion_stock.ACCIONES.get(r.tipo_error, ""),
+                conciliacion_mb52.ACCIONES.get(r.tipo_error, ""),
             ])
         ws.freeze_panes = "A2"
         for col, ancho in zip("ABCDEFGHIJKLM", (14, 40, 11, 14, 13, 18, 11, 18, 11, 12, 12, 38, 60)):
@@ -5755,3 +5853,970 @@ class CargaStockDetalleView(RolRequeridoMixin, DetailView):
         resp["Content-Disposition"] = f'attachment; filename="mb52_vs_cicb_{c.pk}_{ver}.xlsx"'
         wb.save(resp)
         return resp
+
+# ============================================================
+# INVENTARIO GENERAL - ENCABEZADOS (iguales en Excel y PDF)
+# ============================================================
+COLUMNAS_INVENTARIO = [
+    "Código", "Material", "Tipo", "Recibido",
+    "Disponible ALM", "Disponible Para VANTI", "Dañado",
+    "Asignado", "En poder", "Inst. CICB", "SAP",
+    "Inv. Físico", "Mínimo", "Alerta",
+]
+
+
+def _fila_inventario(inv, texto_alerta=("Bajo", "Normal")):
+    return [
+        inv.producto.codigo_producto or "",
+        inv.producto.nombre_completo or "",
+        inv.producto.categoria.nombre if inv.producto.categoria else "",
+        inv.total or 0,
+        inv.cantidad_actual or 0,
+        inv.disponible_vanti,
+        inv.cantidad_danada or 0,
+        inv.asignado_estado,
+        inv.en_poder_tecnicos,
+        inv.five,
+        inv.sap,
+        inv.inventario_almacen or 0,
+        inv.cantidad_minima or 0,
+        texto_alerta[0] if inv.bajo_stock else texto_alerta[1],
+    ]
+
+
+def _fila_recibido_remision(inv):
+    return [
+        inv.producto.codigo_producto or "",
+        inv.producto.nombre_completo or "",
+        inv.producto.categoria.nombre if inv.producto.categoria else "",
+        inv.rem_recibido,
+    ]
+
+
+def _total_recibido_remision(inventarios):
+    return sum((inv.rem_recibido or 0) for inv in inventarios)
+
+
+# ============================================================
+# EXPORTACIONES DE INVENTARIO GENERAL Y REPORTE POR TECNICO
+# ============================================================
+
+from xml.sax.saxutils import escape
+def _inventarios_para_exportar(request):
+    """Mismos filtros de InventarioListView. Devuelve (inventarios, remisiones)."""
+    vista = InventarioListView()
+    vista.setup(request)
+    inventarios = list(vista.get_queryset())
+
+    five = _five_total_por_producto()
+    sap = _sap_total_por_producto()
+    asignado = _asignado_total_por_producto()
+
+    for inv in inventarios:
+        pid = inv.producto_id
+        inv.five = five.get(pid, 0)
+        inv.sap = sap.get(pid, 0)
+        inv.asignado_estado = asignado.get(pid, 0)
+        inv.disponible_vanti = (
+            (inv.cantidad_actual or 0) + (inv.en_poder_tecnicos or 0)
+        )
+
+    remisiones = _anotar_remision(inventarios, request.GET.get("q", ""))
+    return inventarios, remisiones
+
+
+
+def _respuesta_excel(nombre):
+    response = HttpResponse(
+        content_type=(
+            "application/vnd.openxmlformats-officedocument."
+            "spreadsheetml.sheet"
+        )
+    )
+    response["Content-Disposition"] = f'attachment; filename="{nombre}"'
+    return response
+
+def _hoja_carta(ws, vertical=True):
+    """Impresión en carta, 1 página de ancho, encabezado repetido."""
+    from openpyxl.worksheet.properties import PageSetupProperties
+
+    ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+    ws.page_setup.orientation = (
+        ws.ORIENTATION_PORTRAIT if vertical else ws.ORIENTATION_LANDSCAPE
+    )
+    ws.page_setup.paperSize = ws.PAPERSIZE_LETTER
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.page_margins.left = ws.page_margins.right = 0.25
+    ws.page_margins.top = ws.page_margins.bottom = 0.4
+    ws.print_options.horizontalCentered = True
+
+def _estilo_tabla(ws, fila_enc, anchos, color="1E3A5F"):
+    """Estiliza el encabezado de la fila indicada y fija anchos de columna."""
+    for celda in ws[fila_enc]:
+        if celda.value is None:
+            continue
+        celda.font = Font(bold=True, color="FFFFFF", size=9)
+        celda.fill = PatternFill("solid", fgColor=color)
+        celda.alignment = Alignment(
+            horizontal="center", vertical="center", wrap_text=True
+        )
+    ws.row_dimensions[fila_enc].height = 30
+
+    for i, ancho in enumerate(anchos, 1):
+        ws.column_dimensions[get_column_letter(i)].width = ancho
+
+    for fila in ws.iter_rows(min_row=fila_enc + 1):
+        for celda in fila:
+            celda.font = Font(size=9)
+            celda.alignment = Alignment(vertical="center", wrap_text=True)
+
+    ws.freeze_panes = ws.cell(fila_enc + 1, 1)
+    ws.print_title_rows = f"{fila_enc}:{fila_enc}"
+    ws.auto_filter.ref = (
+        f"A{fila_enc}:{get_column_letter(len(anchos))}{ws.max_row}"
+    )
+
+def _respuesta_pdf(
+    nombre,
+    elementos,
+    titulo,
+    orientacion="horizontal",
+):
+    from xml.sax.saxutils import escape
+
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_CENTER
+    from reportlab.lib.pagesizes import (
+        landscape,
+        legal,
+        letter,
+        portrait,
+    )
+    from reportlab.lib.styles import (
+        getSampleStyleSheet,
+        ParagraphStyle,
+    )
+    from reportlab.lib.units import mm
+    from reportlab.platypus import (
+        SimpleDocTemplate,
+        Paragraph,
+        Spacer,
+        LongTable,
+        TableStyle,
+    )
+
+    response = HttpResponse(content_type="application/pdf")
+    response["Content-Disposition"] = (
+        f'inline; filename="{nombre}"'
+    )
+
+    # Orientación y tamaño de página
+    if orientacion == "vertical":
+        tamano_pagina = portrait(letter)
+        margen = 13 * mm
+    else:
+        tamano_pagina = landscape(legal)
+        margen = 8 * mm
+
+    documento = SimpleDocTemplate(
+        response,
+        pagesize=tamano_pagina,
+        rightMargin=margen,
+        leftMargin=margen,
+        topMargin=12 * mm,
+        bottomMargin=12 * mm,
+        title=titulo,
+    )
+
+    estilos = getSampleStyleSheet()
+
+    estilo_titulo = ParagraphStyle(
+        "TituloReporte",
+        parent=estilos["Title"],
+        alignment=TA_CENTER,
+        fontName="Helvetica-Bold",
+        fontSize=15,
+        leading=18,
+        textColor=colors.HexColor("#1e3a5f"),
+        spaceAfter=12,
+    )
+
+    estilo_seccion = ParagraphStyle(
+        "SeccionReporte",
+        parent=estilos["Heading2"],
+        fontName="Helvetica-Bold",
+        fontSize=9,
+        leading=12,
+        textColor=colors.HexColor("#1e3a5f"),
+        spaceBefore=8,
+        spaceAfter=5,
+    )
+
+    estilo_celda = ParagraphStyle(
+        "CeldaReporte",
+        parent=estilos["BodyText"],
+        fontName="Helvetica",
+        fontSize=6,
+        leading=7,
+        wordWrap="CJK",
+    )
+
+    estilo_encabezado = ParagraphStyle(
+        "EncabezadoReporte",
+        parent=estilo_celda,
+        fontName="Helvetica-Bold",
+        textColor=colors.white,
+        alignment=TA_CENTER,
+        fontSize=6,
+        leading=7,
+    )
+
+    historia = [
+        Paragraph(escape(str(titulo)), estilo_titulo),
+        Spacer(1, 5),
+    ]
+
+    for elemento in elementos:
+
+        # Títulos de secciones
+        if isinstance(elemento, dict) and "titulo" in elemento:
+            historia.append(
+                Paragraph(
+                    escape(str(elemento["titulo"])),
+                    estilo_seccion,
+                )
+            )
+            continue
+
+        # Tablas
+        if isinstance(elemento, list) and elemento:
+
+            numero_columnas = len(elemento[0])
+
+            if numero_columnas == 0:
+                continue
+
+            estilo_dato = estilo_celda
+            estilo_cabecera = estilo_encabezado
+
+            # Reducir un poco la letra en tablas muy anchas
+            if numero_columnas >= 12:
+                estilo_dato = ParagraphStyle(
+                    "CeldaReporteAncha",
+                    parent=estilo_celda,
+                    fontSize=5,
+                    leading=6,
+                )
+
+                estilo_cabecera = ParagraphStyle(
+                    "EncabezadoReporteAncho",
+                    parent=estilo_encabezado,
+                    fontSize=5,
+                    leading=6,
+                )
+
+            elif numero_columnas >= 9:
+                estilo_dato = ParagraphStyle(
+                    "CeldaReporteMedia",
+                    parent=estilo_celda,
+                    fontSize=5.5,
+                    leading=6.5,
+                )
+
+                estilo_cabecera = ParagraphStyle(
+                    "EncabezadoReporteMedio",
+                    parent=estilo_encabezado,
+                    fontSize=5.5,
+                    leading=6.5,
+                )
+
+            tabla_datos = []
+
+            for indice_fila, fila in enumerate(elemento):
+
+                celdas = []
+
+                for valor in fila:
+                    texto = escape(
+                        str(valor if valor is not None else "")
+                    )
+
+                    estilo = (
+                        estilo_cabecera
+                        if indice_fila == 0
+                        else estilo_dato
+                    )
+
+                    celdas.append(
+                        Paragraph(texto, estilo)
+                    )
+
+                tabla_datos.append(celdas)
+
+            ancho_util = documento.width
+            ancho_columna = ancho_util / numero_columnas
+
+            tabla = LongTable(
+                tabla_datos,
+                colWidths=[
+                    ancho_columna
+                    for _ in range(numero_columnas)
+                ],
+                repeatRows=1,
+                splitByRow=1,
+                hAlign="LEFT",
+            )
+
+            tabla.setStyle(
+                TableStyle([
+                    (
+                        "BACKGROUND",
+                        (0, 0),
+                        (-1, 0),
+                        colors.HexColor("#1e3a5f"),
+                    ),
+                    (
+                        "GRID",
+                        (0, 0),
+                        (-1, -1),
+                        0.35,
+                        colors.HexColor("#cbd5e1"),
+                    ),
+                    (
+                        "VALIGN",
+                        (0, 0),
+                        (-1, -1),
+                        "MIDDLE",
+                    ),
+                    (
+                        "ROWBACKGROUNDS",
+                        (0, 1),
+                        (-1, -1),
+                        [
+                            colors.white,
+                            colors.HexColor("#f1f5f9"),
+                        ],
+                    ),
+                    (
+                        "LEFTPADDING",
+                        (0, 0),
+                        (-1, -1),
+                        3,
+                    ),
+                    (
+                        "RIGHTPADDING",
+                        (0, 0),
+                        (-1, -1),
+                        3,
+                    ),
+                    (
+                        "TOPPADDING",
+                        (0, 0),
+                        (-1, -1),
+                        3,
+                    ),
+                    (
+                        "BOTTOMPADDING",
+                        (0, 0),
+                        (-1, -1),
+                        3,
+                    ),
+                ])
+            )
+
+            historia.append(tabla)
+            historia.append(Spacer(1, 8))
+
+    documento.build(historia)
+
+    return response
+
+def _respuesta_pdf(nombre, elementos, titulo, orientacion="vertical"):
+    """
+    elementos acepta:
+      {"titulo": "..."}        -> título de sección
+      [[fila], ...]            -> tabla con columnas iguales
+      ([[fila], ...], pesos)   -> tabla con anchos relativos por columna
+    vertical = carta vertical (cabe en una hoja de ancho).
+    """
+    from xml.sax.saxutils import escape
+
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_CENTER
+    from reportlab.lib.pagesizes import landscape, legal, letter
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import (
+        LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle,
+    )
+
+    response = HttpResponse(content_type="application/pdf")
+    response["Content-Disposition"] = f'inline; filename="{nombre}"'
+
+    pagina = letter if orientacion == "vertical" else landscape(legal)
+    doc = SimpleDocTemplate(
+        response, pagesize=pagina,
+        leftMargin=8 * mm, rightMargin=8 * mm,
+        topMargin=10 * mm, bottomMargin=10 * mm, title=titulo,
+    )
+
+    azul = colors.HexColor("#1e3a5f")
+    st_titulo = ParagraphStyle(
+        "T", fontName="Helvetica-Bold", fontSize=13, leading=16,
+        alignment=TA_CENTER, textColor=azul, spaceAfter=8,
+    )
+    st_seccion = ParagraphStyle(
+        "S", fontName="Helvetica-Bold", fontSize=8.5, leading=11,
+        textColor=azul, spaceBefore=7, spaceAfter=4,
+    )
+
+    historia = [Paragraph(escape(str(titulo)), st_titulo)]
+
+    for el in elementos:
+        if isinstance(el, dict) and "titulo" in el:
+            historia.append(Paragraph(escape(str(el["titulo"])), st_seccion))
+            continue
+
+        pesos = None
+        if isinstance(el, tuple):
+            el, pesos = el
+        if not el:
+            continue
+
+        n = len(el[0])
+        pesos = pesos or [1] * n
+        size = 7.5 if n <= 6 else 6.5 if n <= 9 else 6
+
+        st_hdr = ParagraphStyle(
+            "H", fontName="Helvetica-Bold", fontSize=size, leading=size + 1,
+            alignment=TA_CENTER, textColor=colors.white,
+        )
+        st_txt = ParagraphStyle(
+            "C", fontName="Helvetica", fontSize=size, leading=size + 1,
+        )
+        st_num = ParagraphStyle(
+            "N", parent=st_txt, alignment=TA_CENTER,
+        )
+
+        datos = []
+        for i, fila in enumerate(el):
+            celdas = []
+            for v in fila:
+                txt = escape(str(v if v is not None else ""))
+                if i == 0:
+                    celdas.append(Paragraph(txt, st_hdr))
+                else:
+                    es_num = isinstance(v, (int, float))
+                    celdas.append(Paragraph(txt, st_num if es_num else st_txt))
+            datos.append(celdas)
+
+        total = float(sum(pesos))
+        tabla = LongTable(
+            datos,
+            colWidths=[doc.width * p / total for p in pesos],
+            repeatRows=1, hAlign="LEFT",
+        )
+        tabla.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), azul),
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1),
+             [colors.white, colors.HexColor("#f1f5f9")]),
+            ("LEFTPADDING", (0, 0), (-1, -1), 3),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ]))
+        historia.append(tabla)
+        historia.append(Spacer(1, 6))
+
+    doc.build(historia)
+    return response
+
+# ============================================================
+# INVENTARIO GENERAL - EXCEL
+# ============================================================
+
+class InventarioExcelView(InventarioListView):
+
+    def get(self, request, *args, **kwargs):
+        inventarios, remisiones = _inventarios_para_exportar(request)
+        wb = Workbook()
+
+        # ---- Hoja de remisión (solo si la búsqueda coincide con una) ----
+        if remisiones:
+            wr = wb.active
+            wr.title = "Remisión"
+            wr.append(["LO QUE LLEGÓ EN LA REMISIÓN"])
+            wr["A1"].font = Font(bold=True, size=12, color="1E3A5F")
+            wr.append([])
+
+            for r in remisiones:
+                wr.append(["Remisión", r.numero_remision,
+                           "Fecha recibo BSI", _f(r.fecha_recibo_bsi)])
+                wr.append(["Recogido por", r.recogido_por or "",
+                           "Recibido almacén por", r.recibido_almacen_por or ""])
+                wr.append([])
+            for fila in wr.iter_rows(min_row=3):
+                for c in fila:
+                    if c.value in ("Remisión", "Recogido por",
+                                   "Fecha recibo BSI", "Recibido almacén por"):
+                        c.font = Font(bold=True, size=9)
+
+            fila_enc = wr.max_row + 1
+            wr.append(["Código", "Material", "Tipo material",
+                       "Recibido en remisión"])
+            for inv in inventarios:
+                wr.append(_fila_recibido_remision(inv))
+            wr.append(["", "", "TOTAL RECIBIDO",
+                       _total_recibido_remision(inventarios)])
+
+            _estilo_tabla(wr, fila_enc, [14, 48, 22, 18])
+            # cantidades centradas y fila de total en negrita
+            for fila in wr.iter_rows(min_row=fila_enc + 1):
+                fila[3].alignment = Alignment(
+                    horizontal="center", vertical="center")
+            for c in wr[wr.max_row]:
+                c.font = Font(bold=True, size=9)
+            wr.auto_filter.ref = None  # el total no debe filtrarse
+            _hoja_carta(wr, vertical=True)
+            ws = wb.create_sheet("Inventario general")
+        else:
+            ws = wb.active
+            ws.title = "Inventario general"
+
+        # ---- Inventario general ----
+        ws.append(COLUMNAS_INVENTARIO)
+        for inv in inventarios:
+            ws.append(_fila_inventario(inv, ("Stock bajo", "Normal")))
+        _estilo_tabla(ws, 1, [11, 34, 11] + [10] * 10 + [11])
+        for fila in ws.iter_rows(min_row=2):
+            for c in fila[3:13]:
+                c.alignment = Alignment(horizontal="center", vertical="center")
+        _hoja_carta(ws, vertical=True)
+
+        response = _respuesta_excel("inventario_general.xlsx")
+        wb.save(response)
+        return response
+
+
+
+# ============================================================
+# INVENTARIO GENERAL - PDF
+# ============================================================
+
+class InventarioPdfView(InventarioListView):
+
+    def get(self, request, *args, **kwargs):
+        inventarios, remisiones = _inventarios_para_exportar(request)
+        elementos = []
+
+        # ---- Bloque de remisión ----
+        if remisiones:
+            for r in remisiones:
+                elementos.append({"titulo": (
+                    f"REMISIÓN {r.numero_remision}"
+                    f"  |  Recibo BSI: {_f(r.fecha_recibo_bsi) or '—'}"
+                    f"  |  Recogido por: {r.recogido_por or '—'}"
+                    f"  |  Recibido en almacén por: {r.recibido_almacen_por or '—'}"
+                )})
+
+            tabla_rem = [["Código", "Material", "Tipo", "Recibido en remisión"]]
+            for inv in inventarios:
+                tabla_rem.append(_fila_recibido_remision(inv))
+            tabla_rem.append(
+                ["", "", "TOTAL RECIBIDO", _total_recibido_remision(inventarios)]
+            )
+
+            elementos.append({"titulo": "LO QUE LLEGÓ EN LA REMISIÓN"})
+            elementos.append((tabla_rem, [1.2, 5, 2, 1.6]))
+            elementos.append(
+                {"titulo": "ESTADO ACTUAL DE ESOS MATERIALES (INVENTARIO GENERAL)"}
+            )
+
+        # ---- Inventario general ----
+        datos = [COLUMNAS_INVENTARIO]
+        for inv in inventarios:
+            datos.append(_fila_inventario(inv, ("Bajo", "Normal")))
+        #                 Cód  Material Tipo   Recib  Disp.ALM  Disp.VANTI  Dañado  Asign  En poder  Inst.CICB  SAP   Físico  Mínimo  Alerta
+        elementos.append((datos, [1.1, 3.0, 0.95, 0.9, 1.0, 1.15, 0.9, 0.9, 0.9, 0.9, 0.8, 0.9, 0.8, 0.9]))
+
+        return _respuesta_pdf(
+            "inventario_general.pdf", elementos,
+            "REPORTE GENERAL DE INVENTARIO", orientacion="vertical",
+        )
+# ============================================================
+# DATOS DETALLADOS DEL TECNICO
+# ============================================================
+def _datos_reporte_tecnico(request):
+    tecnico_id = request.GET.get("tecnico", "").strip()
+    if not tecnico_id.isdigit():
+        return None
+
+    tecnico = User.objects.filter(pk=int(tecnico_id)).first()
+    if not tecnico:
+        return None
+
+    q = request.GET.get("q", "").strip()
+    estado_sel = request.GET.get("estado", "").strip()
+    ivt_estado_sel = request.GET.get("ivt_estado", "").strip()
+
+    asignaciones = (
+        Asignacion.objects
+        .select_related("tecnico", "tecnico__supervisor", "producto",
+                        "unidad_serializada", "operacion")
+        .filter(
+            tecnico_id=tecnico.pk,
+            estado__in=[Asignacion.Estado.ASIGNADA, Asignacion.Estado.INSTALADA],
+        )
+        .order_by("-fecha_asignacion", "-id")
+    )
+    if estado_sel:
+        asignaciones = asignaciones.filter(estado=estado_sel)
+
+    if q:
+        unidad = (
+            UnidadSerializada.objects
+            .filter(Q(codigo__iexact=q) | Q(numero_serie__iexact=q))
+            .first()
+        )
+        if unidad:
+            asignaciones = asignaciones.filter(unidad_serializada=unidad)
+        else:
+            asignaciones = asignaciones.filter(
+                Q(producto__nombre__icontains=q)
+                | Q(producto__codigo_producto__icontains=q)
+                | Q(producto__marca__icontains=q)
+                | Q(producto__referencia__icontains=q)
+                | Q(producto__medida__icontains=q)
+                | Q(operacion__numero_orden__icontains=q)
+                | Q(operacion__numero_cuenta_contrato__icontains=q)
+                | Q(unidad_serializada__codigo__icontains=q)
+                | Q(unidad_serializada__numero_serie__icontains=q)
+            )
+
+    ivts = (
+        IVT.objects
+        .select_related("tecnico", "operacion", "caja", "caja__remision")
+        .filter(tecnico_id=tecnico.pk)
+    )
+    if ivt_estado_sel in IVT.Estado.values:
+        ivts = ivts.filter(estado=ivt_estado_sel)
+    if q:
+        filtros_ivt = (
+            Q(operacion__numero_orden__icontains=q)
+            | Q(caja__remision__numero_remision__icontains=q)
+        )
+        if q.isdigit():
+            filtros_ivt |= Q(numero=int(q))
+        ivts = ivts.filter(filtros_ivt)
+
+    asignaciones = list(asignaciones)
+    ivts = list(ivts)
+
+    total_asignado = sum(a.cantidad or 0 for a in asignaciones)
+    total_instalado = sum(
+        (a.cantidad or 0) if a.estado == Asignacion.Estado.INSTALADA
+        else (a.cantidad_instalada or 0)
+        for a in asignaciones
+    )
+    total_pendiente = sum(a.cantidad_pendiente for a in asignaciones)
+
+    # ---- Consolidado CICB vs SAP por material (mismo cálculo de la pantalla) ----
+    contexto = _obtener_contexto_asignaciones(request)
+    tecnico_data = next(
+        (t for t in contexto["tecnicos"] if t["tecnico"].pk == tecnico.pk),
+        None,
+    )
+    detalle = tecnico_data["productos_detalle"] if tecnico_data else []
+    total_sap = sum(p["sap"] for p in detalle)
+
+    # Material por cantidad (no serializado) con algún movimiento
+    material_cantidad = [
+        p for p in detalle
+        if not p["producto"].es_serializado
+        and (p["asignados"] or p["five"] or p["sap"])
+    ]
+
+    # Serializados: en poder (sin instalar) vs instalados
+    seriales_en_poder = [
+        a for a in asignaciones
+        if a.unidad_serializada_id and a.estado == Asignacion.Estado.ASIGNADA
+    ]
+    seriales_instalados = [
+        a for a in asignaciones
+        if a.unidad_serializada_id and a.estado == Asignacion.Estado.INSTALADA
+    ]
+
+    # Resumen de serializados por material (SAP vs CICB)
+    serializados_resumen = [
+        p for p in detalle
+        if p["producto"].es_serializado
+        and (p["asignados"] or p["five"] or p["sap"])
+    ]
+
+    inconsistencias = list(
+        Inconsistencia.objects
+        .filter(tecnico_id=tecnico.pk, estado=Inconsistencia.Estado.PENDIENTE)
+        .select_related("producto", "operacion")
+        .order_by("tipo", "-pk")[:200]
+    )
+
+    supervisor = (
+        tecnico.supervisor.get_full_name() or tecnico.supervisor.username
+        if getattr(tecnico, "supervisor", None) else "Sin supervisor"
+    )
+
+    return {
+        "tecnico": tecnico,
+        "supervisor": supervisor,
+        "asignaciones": asignaciones,
+        "ivts": ivts,
+        "total_asignado": total_asignado,
+        "total_instalado": total_instalado,
+        "total_pendiente": total_pendiente,
+        "total_sap": total_sap,
+        "diferencia": abs(total_instalado - total_sap),
+        "material_cantidad": material_cantidad,
+        "serializados_resumen": serializados_resumen,
+        "seriales_en_poder": seriales_en_poder,
+        "seriales_instalados": seriales_instalados,
+        "inconsistencias": inconsistencias,
+    }
+# ============================================================
+# REPORTE DEL TECNICO - EXCEL
+# ============================================================
+class InventarioTecnicoExcelView(InventarioListView):
+
+    def get(self, request, *args, **kwargs):
+        datos = _datos_reporte_tecnico(request)
+        if not datos:
+            return HttpResponse("Seleccione un técnico válido.", status=400)
+
+        tecnico = datos["tecnico"]
+        wb = Workbook()
+
+        # ---------- Resumen ----------
+        ws = wb.active
+        ws.title = "Resumen"
+        filas = [
+            ("Técnico", tecnico.get_full_name() or tecnico.username),
+            ("Cédula", getattr(tecnico, "cedula", "") or ""),
+            ("Supervisor", datos["supervisor"]),
+            ("Total asignado", datos["total_asignado"]),
+            ("Instalado según CICB", datos["total_instalado"]),
+            ("Instalado según SAP", datos["total_sap"]),
+            ("Pendiente por instalar", datos["total_pendiente"]),
+            ("Diferencia CICB / SAP", datos["diferencia"]),
+            ("Seriales en poder (sin instalar)", len(datos["seriales_en_poder"])),
+            ("Seriales instalados", len(datos["seriales_instalados"])),
+            ("Inconsistencias pendientes", len(datos["inconsistencias"])),
+        ]
+        ws.append(["REPORTE DE MATERIALES POR TÉCNICO"])
+        ws["A1"].font = Font(bold=True, size=12)
+        ws.append([])
+        for k, v in filas:
+            ws.append([k, v])
+            ws.cell(ws.max_row, 1).font = Font(bold=True, size=9)
+        ws.column_dimensions["A"].width = 34
+        ws.column_dimensions["B"].width = 34
+        _hoja_carta(ws)
+
+        # ---------- Material por cantidad ----------
+        wm = wb.create_sheet("Material")
+        wm.append(["Código", "Material", "Asignado", "Instalado CICB",
+                   "Instalado SAP", "Diferencia", "Debe tener"])
+        for p in datos["material_cantidad"]:
+            wm.append([
+                p["producto"].codigo_producto or "",
+                p["producto"].nombre_completo or "",
+                p["asignados"], p["five"], p["sap"],
+                p["diferencia"], p["debe_tener"],
+            ])
+        _estilo_tabla(wm, 1, [12, 42, 11, 13, 13, 11, 11])
+        _hoja_carta(wm)
+
+        # ---------- Serializados ----------
+        wsr = wb.create_sheet("Seriales")
+        wsr.append(["Situación", "Material", "Código unidad", "Serial",
+                    "Orden", "Cuenta contrato", "F. asignación", "F. instalación"])
+        for situacion, lista in (
+            ("EN PODER (sin instalar)", datos["seriales_en_poder"]),
+            ("INSTALADO", datos["seriales_instalados"]),
+        ):
+            for a in lista:
+                u, op = a.unidad_serializada, a.operacion
+                wsr.append([
+                    situacion,
+                    a.producto.nombre_completo or "",
+                    u.codigo if u else "",
+                    (u.numero_serie if u else "") or "",
+                    op.numero_orden if op else "",
+                    op.numero_cuenta_contrato if op else "",
+                    _f(a.fecha_asignacion),
+                    _f(a.fecha_instalacion),
+                ])
+        _estilo_tabla(wsr, 1, [20, 34, 15, 17, 12, 15, 12, 12])
+        _hoja_carta(wsr)
+
+        # ---------- IVT ----------
+        wi = wb.create_sheet("IVT")
+        wi.append(["Número IVT", "Estado", "Orden", "Remisión",
+                   "F. asignación", "F. instalación", "Físico perdido"])
+        for ivt in datos["ivts"]:
+            wi.append([
+                ivt.codigo, ivt.get_estado_display(),
+                ivt.operacion.numero_orden if ivt.operacion else "",
+                ivt.caja.remision.numero_remision
+                if ivt.caja and ivt.caja.remision else "",
+                _f(ivt.fecha_asignacion), _f(ivt.fecha_instalacion),
+                "Sí" if ivt.fisico_perdido else "No",
+            ])
+        _estilo_tabla(wi, 1, [13, 14, 14, 16, 13, 13, 12])
+        _hoja_carta(wi)
+
+        # ---------- Inconsistencias ----------
+        wc = wb.create_sheet("Inconsistencias")
+        wc.append(["Tipo", "Material", "Serial reportado", "Cantidad",
+                   "Orden", "Detalle"])
+        for n in datos["inconsistencias"]:
+            wc.append([
+                n.get_tipo_display(),
+                n.producto.nombre_completo if n.producto else "",
+                n.serial_reportado or "",
+                n.cantidad or "",
+                n.operacion.numero_orden if n.operacion else "",
+                n.detalle or "",
+            ])
+        _estilo_tabla(wc, 1, [26, 32, 16, 9, 12, 44])
+        _hoja_carta(wc)
+
+        response = _respuesta_excel(f"reporte_tecnico_{tecnico.pk}.xlsx")
+        wb.save(response)
+        return response
+
+
+# ============================================================
+# REPORTE DEL TECNICO - PDF
+# ============================================================
+class InventarioTecnicoPdfView(InventarioListView):
+
+    def get(self, request, *args, **kwargs):
+        datos = _datos_reporte_tecnico(request)
+        if not datos:
+            return HttpResponse("Seleccione un técnico válido.", status=400)
+
+        tecnico = datos["tecnico"]
+        elementos = [
+            {"titulo": (
+                f"Técnico: {tecnico.get_full_name() or tecnico.username}"
+                f"  |  Cédula: {getattr(tecnico, 'cedula', '') or '—'}"
+                f"  |  Supervisor: {datos['supervisor']}"
+            )},
+            {"titulo": "RESUMEN"},
+            ([
+                ["Concepto", "Cantidad"],
+                ["Total asignado", datos["total_asignado"]],
+                ["Instalado según CICB", datos["total_instalado"]],
+                ["Instalado según SAP", datos["total_sap"]],
+                ["Pendiente por instalar", datos["total_pendiente"]],
+                ["Diferencia CICB / SAP", datos["diferencia"]],
+                ["Seriales en poder (sin instalar)", len(datos["seriales_en_poder"])],
+                ["Seriales instalados", len(datos["seriales_instalados"])],
+            ], [4, 1]),
+        ]
+
+        # ---- Material por cantidad ----
+        if datos["material_cantidad"]:
+            tabla = [["Código", "Material", "Asignado", "Inst. CICB",
+                      "Inst. SAP", "Dif.", "Debe tener"]]
+            for p in datos["material_cantidad"]:
+                tabla.append([
+                    p["producto"].codigo_producto or "",
+                    p["producto"].nombre_completo or "",
+                    p["asignados"], p["five"], p["sap"],
+                    p["diferencia"], p["debe_tener"],
+                ])
+            elementos += [
+                {"titulo": "MATERIAL POR CANTIDAD (qué tiene, qué instaló, qué debe tener)"},
+                (tabla, [1.2, 4, 1, 1, 1, 0.8, 1]),
+            ]
+
+        # ---- Serializados: resumen CICB vs SAP ----
+        if datos["serializados_resumen"]:
+            tabla = [["Código", "Material", "Asignado", "Inst. CICB",
+                      "Inst. SAP", "Dif.", "Debe tener"]]
+            for p in datos["serializados_resumen"]:
+                tabla.append([
+                    p["producto"].codigo_producto or "",
+                    p["producto"].nombre_completo or "",
+                    p["asignados"], p["five"], p["sap"],
+                    p["diferencia"], p["debe_tener"],
+                ])
+            elementos += [
+                {"titulo": "SERIALIZADOS · RESUMEN POR MATERIAL"},
+                (tabla, [1.2, 4, 1, 1, 1, 0.8, 1]),
+            ]
+
+        def tabla_seriales(lista, instalado):
+            cab = ["Material", "Código unidad", "Serial", "Orden", "Cuenta",
+                   "F. instalación" if instalado else "F. asignación"]
+            filas = [cab]
+            for a in lista:
+                u, op = a.unidad_serializada, a.operacion
+                filas.append([
+                    a.producto.nombre_completo or "",
+                    u.codigo if u else "",
+                    (u.numero_serie if u else "") or "",
+                    op.numero_orden if op else "",
+                    op.numero_cuenta_contrato if op else "",
+                    _f(a.fecha_instalacion if instalado else a.fecha_asignacion),
+                ])
+            return filas, [3.2, 1.4, 1.6, 1.2, 1.3, 1.1]
+
+        if datos["seriales_en_poder"]:
+            elementos += [
+                {"titulo": "SERIALES EN PODER DEL TÉCNICO (sin instalar)"},
+                tabla_seriales(datos["seriales_en_poder"], False),
+            ]
+        if datos["seriales_instalados"]:
+            elementos += [
+                {"titulo": "SERIALES INSTALADOS"},
+                tabla_seriales(datos["seriales_instalados"], True),
+            ]
+
+        # ---- IVT ----
+        if datos["ivts"]:
+            tabla = [["IVT", "Estado", "Orden", "Remisión", "F. asig.", "F. inst."]]
+            for ivt in datos["ivts"]:
+                tabla.append([
+                    ivt.codigo, ivt.get_estado_display(),
+                    ivt.operacion.numero_orden if ivt.operacion else "",
+                    ivt.caja.remision.numero_remision
+                    if ivt.caja and ivt.caja.remision else "",
+                    _f(ivt.fecha_asignacion), _f(ivt.fecha_instalacion),
+                ])
+            elementos += [{"titulo": "IVT"}, (tabla, [1, 1.2, 1.2, 1.5, 1.1, 1.1])]
+
+        # ---- Inconsistencias ----
+        if datos["inconsistencias"]:
+            tabla = [["Tipo", "Material", "Serial", "Cant.", "Orden", "Detalle"]]
+            for n in datos["inconsistencias"]:
+                tabla.append([
+                    n.get_tipo_display(),
+                    n.producto.nombre_completo if n.producto else "",
+                    n.serial_reportado or "",
+                    n.cantidad or "",
+                    n.operacion.numero_orden if n.operacion else "",
+                    n.detalle or "",
+                ])
+            elementos += [
+                {"titulo": "INCONSISTENCIAS PENDIENTES"},
+                (tabla, [1.8, 2.4, 1.3, 0.6, 1.1, 3]),
+            ]
+
+        return _respuesta_pdf(
+            f"reporte_tecnico_{tecnico.pk}.pdf", elementos,
+            "REPORTE INDIVIDUAL DE TÉCNICO", orientacion="vertical",
+        )

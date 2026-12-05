@@ -3,12 +3,6 @@
 
 {% block contenido %}
 <style>
-
-/* ==========================================
-   CONCILIACIÓN CICB VS SAP
-   DISEÑO PROFESIONAL Y COMPACTO
-========================================== */
-
 .conciliacion-page {
     --five: #176b45;
     --five-light: #e8f4ec;
@@ -26,16 +20,12 @@
     letter-spacing: -.5px;
 }
 
-/* ==========================================
-   PANELES
-========================================== */
-
 .conciliacion-page .panel {
     background: #fff;
     border: 1px solid var(--border);
     border-radius: 11px;
     overflow: hidden;
-    box-shadow: 0 2px 8px rgba(15, 23, 42, .035);
+    box-shadow: 0 2px 8px rgba(15,23,42,.035);
 }
 
 .conciliacion-page .panel-heading {
@@ -53,27 +43,19 @@
     font-size: .76rem;
 }
 
-/* ==========================================
-   DISTRIBUCIÓN PRINCIPAL
-========================================== */
-
 .conciliacion-page .dashboard-superior {
     display: grid;
-    grid-template-columns: minmax(0, 2.15fr) minmax(230px, .85fr);
+    grid-template-columns: minmax(0,2.15fr) minmax(230px,.85fr);
     gap: 16px;
     align-items: stretch;
     margin-bottom: 16px;
 }
 
-/* ==========================================
-   RESUMEN LATERAL
-========================================== */
-
 .conciliacion-page .resumen-conciliacion {
     display: grid;
     grid-template-columns: 1fr;
-    grid-template-rows: repeat(3, 1fr);
-    gap: 10px;
+    grid-template-rows: repeat(4,1fr);
+    gap: 9px;
     height: 100%;
 }
 
@@ -82,10 +64,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    min-height: 90px;
-    padding: 14px 17px;
+    min-height: 72px;
+    padding: 12px 16px;
     background: #fff;
-    border: 1px solid #e5e9ef;
+    border: 1px solid var(--border);
     border-left: 4px solid transparent;
     border-radius: 10px;
     text-decoration: none;
@@ -98,51 +80,32 @@
 }
 
 .conciliacion-page .resumen-texto {
-    font-size: .82rem;
+    font-size: .79rem;
     font-weight: 750;
     color: #475569;
 }
 
 .conciliacion-page .resumen-numero {
-    font-size: 1.8rem;
+    font-size: 1.7rem;
     font-weight: 850;
     line-height: 1;
 }
 
-.conciliacion-page .resumen-ok {
-    border-left-color: #16a34a;
-}
+.conciliacion-page .resumen-ok { border-left-color: #16a34a; }
+.conciliacion-page .resumen-ok .resumen-numero { color: #15803d; }
 
-.conciliacion-page .resumen-ok .resumen-numero {
-    color: #15803d;
-}
+.conciliacion-page .resumen-error { border-left-color: #dc3545; }
+.conciliacion-page .resumen-error .resumen-numero { color: #dc3545; }
 
-.conciliacion-page .resumen-error {
-    border-left-color: #dc3545;
-}
+.conciliacion-page .resumen-pendiente { border-left-color: #d9a928; }
+.conciliacion-page .resumen-pendiente .resumen-numero { color: #b8860b; }
 
-.conciliacion-page .resumen-error .resumen-numero {
-    color: #dc3545;
-}
+.conciliacion-page .resumen-neto { border-left-color: #64748b; }
+.conciliacion-page .resumen-neto .resumen-numero { color: #475569; }
 
-.conciliacion-page .resumen-pendiente {
-    border-left-color: #d9a928;
-}
-
-.conciliacion-page .resumen-pendiente .resumen-numero {
-    color: #b8860b;
-}
-
-/* ==========================================
-   PANEL DE FILTROS
-========================================== */
-
-.conciliacion-page .panel-filtros {
-    height: 100%;
-}
-
-.conciliacion-page .panel-filtros .panel-heading {
-    padding: 14px 17px;
+.conciliacion-page .resumen-item.activo {
+    background: #f8fafc;
+    box-shadow: 0 0 0 2px rgba(23,107,69,.18);
 }
 
 .conciliacion-page .filter-panel {
@@ -198,32 +161,12 @@
     border-radius: 7px;
 }
 
-/* ==========================================
-   TABLAS MÁS COMPACTAS
-========================================== */
-
-.conciliacion-page table th,
-.conciliacion-page table td {
-    padding: 9px 10px;
-}
-
 .conciliacion-page table {
-    font-size: .78rem;
-}
-
-/* ==========================================
-   TABLAS
-========================================== */
-
-.conciliacion-page .table-responsive {
     width: 100%;
-}
-
-.conciliacion-page table {
     border-collapse: separate;
     border-spacing: 0;
     margin-bottom: 0;
-    font-size: .79rem;
+    font-size: .78rem;
 }
 
 .conciliacion-page table th,
@@ -237,7 +180,6 @@
     font-size: .74rem;
     font-weight: 800;
     white-space: nowrap;
-    vertical-align: middle;
 }
 
 .conciliacion-page table tbody td {
@@ -247,8 +189,6 @@
 .conciliacion-page table tbody tr:hover td {
     background-color: #f8fafc;
 }
-
-/* CICB */
 
 .conciliacion-page .five-head {
     background: #176b45 !important;
@@ -265,8 +205,6 @@
     font-weight: 700;
 }
 
-/* SAP */
-
 .conciliacion-page .sap-head {
     background: #d9a928 !important;
     color: #3e3210 !important;
@@ -282,8 +220,7 @@
     font-weight: 700;
 }
 
-/* DIFERENCIAS */
-
+/* Deben ir DESPUÉS de celda-five / celda-sap para ganar por orden */
 .conciliacion-page .valor-diferente,
 .conciliacion-page .valor-ausente {
     background: #fee2e2 !important;
@@ -292,17 +229,11 @@
     font-weight: 800 !important;
 }
 
-/* CORRECTOS */
-
 .conciliacion-page .valor-correcto {
     background: #dcfce7 !important;
     color: #166534 !important;
     font-weight: 800 !important;
 }
-
-/* ==========================================
-   ESTADOS
-========================================== */
 
 .conciliacion-page .status-badge {
     display: inline-flex;
@@ -314,24 +245,10 @@
     white-space: nowrap;
 }
 
-.conciliacion-page .status-ok {
-    background: #dcfce7;
-    color: #166534;
-}
-
-.conciliacion-page .status-error {
-    background: #fee2e2;
-    color: #b42332;
-}
-
-.conciliacion-page .status-pending {
-    background: #fff3cd;
-    color: #856404;
-}
-
-/* ==========================================
-   ELEMENTOS COMPLEMENTARIOS
-========================================== */
+.conciliacion-page .status-ok { background: #dcfce7; color: #166534; }
+.conciliacion-page .status-error { background: #fee2e2; color: #b42332; }
+.conciliacion-page .status-pending { background: #fff3cd; color: #856404; }
+.conciliacion-page .status-neto { background: #e2e8f0; color: #334155; }
 
 .conciliacion-page .table-link {
     color: #176b45;
@@ -347,6 +264,7 @@
     max-width: 260px;
     color: #b42332;
     font-size: .72rem;
+    white-space: normal;
 }
 
 .conciliacion-page .empty-state {
@@ -355,9 +273,7 @@
     color: #64748b !important;
 }
 
-.conciliacion-page .pagination {
-    gap: 4px;
-}
+.conciliacion-page .pagination { gap: 4px; }
 
 .conciliacion-page .page-link {
     border-radius: 6px !important;
@@ -367,18 +283,15 @@
 .conciliacion-page .fila-pendiente:hover td {
     background: #fffbeb;
 }
+
 @media (max-width: 1000px) {
     .conciliacion-page .dashboard-superior {
         grid-template-columns: 1fr;
     }
 
     .conciliacion-page .resumen-conciliacion {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(2,minmax(0,1fr));
         grid-template-rows: auto;
-    }
-
-    .conciliacion-page .resumen-item {
-        min-height: 80px;
     }
 }
 
@@ -387,21 +300,14 @@
         grid-template-columns: 1fr;
     }
 
-    .conciliacion-page .resumen-item {
-        min-height: 65px;
-    }
-
     .conciliacion-page .filter-panel {
         padding: 12px;
     }
 }
-
 </style>
 
 <div class="container-fluid py-4 conciliacion-page">
 
-    
-    
     <!-- ENCABEZADO -->
     <div class="mb-3">
         <h1 class="page-title h2 mb-1">
@@ -412,12 +318,11 @@
         </p>
     </div>
 
-    <!-- DASHBOARD SUPERIOR -->
+    <!-- DASHBOARD -->
     <div class="dashboard-superior">
 
-        <!-- IZQUIERDA: FILTROS -->
+        <!-- FILTROS -->
         <div class="panel panel-filtros">
-
             <div class="panel-heading">
                 <h2 class="h6 fw-bold mb-1">
                     <i class="bi bi-funnel me-1"></i>
@@ -435,7 +340,6 @@
                     <label class="form-label">Categoría de producto</label>
 
                     <div class="category-filter">
-
                         <input type="radio" class="btn-check"
                             name="tipo" id="t0" value=""
                             {% if not tipo_sel %}checked{% endif %}
@@ -457,15 +361,13 @@
                                 {{ c.nombre }}
                             </label>
                         {% endfor %}
-
                     </div>
                 </div>
 
                 <hr class="my-3">
 
-                <!-- PRIMERA FILA -->
+                <!-- CARGA Y ESTADO -->
                 <div class="row g-3 mb-3">
-
                     <div class="col-12 col-md-6">
                         <label class="form-label" for="f-carga">
                             Carga SAP
@@ -488,26 +390,24 @@
 
                         <select name="estado" id="f-estado" class="form-select">
                             <option value="">Todos</option>
-                            <option value="OK"
-                                {% if estado_sel == "OK" %}selected{% endif %}>
+                            <option value="OK" {% if estado_sel == "OK" %}selected{% endif %}>
                                 Coinciden
                             </option>
-                            <option value="ERROR"
-                                {% if estado_sel == "ERROR" %}selected{% endif %}>
+                            <option value="ERROR" {% if estado_sel == "ERROR" %}selected{% endif %}>
                                 Diferencias
                             </option>
-                            <option value="PENDIENTE"
-                                {% if estado_sel == "PENDIENTE" %}selected{% endif %}>
+                            <option value="NETO_CERO" {% if estado_sel == "NETO_CERO" %}selected{% endif %}>
+                                Neto cero
+                            </option>
+                            <option value="PENDIENTE" {% if estado_sel == "PENDIENTE" %}selected{% endif %}>
                                 Pendientes
                             </option>
                         </select>
                     </div>
-
                 </div>
 
-                <!-- SEGUNDA FILA -->
+                <!-- TIPO DE ERROR Y BÚSQUEDA -->
                 <div class="row g-3 align-items-end">
-
                     <div class="col-12">
                         <label class="form-label" for="f-error">
                             Tipo de error
@@ -515,7 +415,6 @@
 
                         <select name="tipo_error" id="f-error" class="form-select">
                             <option value="">Todos los errores</option>
-
                             {% for e in tipos_error %}
                                 <option value="{{ e.codigo }}"
                                     {% if error_sel == e.codigo %}selected{% endif %}>
@@ -539,76 +438,75 @@
                     </div>
 
                     <div class="col-12 d-flex justify-content-end gap-2">
-
                         <a href="{% url 'operaciones:conciliacion_sap' %}"
-                        class="btn btn-outline-secondary btn-sm px-3">
+                            class="btn btn-outline-secondary btn-sm px-3">
                             Limpiar
                         </a>
 
-                        <button type="submit"
-                                class="btn btn-primary btn-sm px-4">
+                        <button type="submit" class="btn btn-primary btn-sm px-4">
                             <i class="bi bi-search me-1"></i>
                             Filtrar
                         </button>
-
                     </div>
-
                 </div>
-
             </form>
         </div>
 
-        <!-- DERECHA: INDICADORES -->
+        <!-- INDICADORES -->
         <div class="resumen-conciliacion">
 
             <a href="{% querystring estado='OK' page=None %}"
-            class="resumen-item resumen-ok">
+                class="resumen-item resumen-ok {% if estado_sel == 'OK' %}activo{% endif %}">
                 <span class="resumen-texto">
-                    <i class="bi bi-check-circle me-1">
-
-                    </i> Órdenes que coinciden
+                    <i class="bi bi-check-circle me-1"></i>
+                    Órdenes que coinciden
                 </span>
-                    
-                <span class="resumen-numero">{{ n_ok }}</span>
+                <span class="resumen-numero">{{ n_ok|default:0 }}</span>
             </a>
 
             <a href="{% querystring estado='ERROR' page=None %}"
-            class="resumen-item resumen-error">
+                class="resumen-item resumen-error {% if estado_sel == 'ERROR' %}activo{% endif %}">
                 <span class="resumen-texto">
-                    <i class="bi bi-exclamation-circle me-1">
-
-                    </i> Órdenes con diferencias
+                    <i class="bi bi-exclamation-circle me-1"></i>
+                    Órdenes con diferencias
                 </span>
-                    
-                <span class="resumen-numero">{{ n_error }}</span>
+                <span class="resumen-numero">{{ n_error|default:0 }}</span>
+            </a>
+
+            <a href="{% querystring estado='NETO_CERO' page=None %}"
+                class="resumen-item resumen-neto {% if estado_sel == 'NETO_CERO' %}activo{% endif %}">
+                <span class="resumen-texto">
+                    <i class="bi bi-dash-circle me-1"></i>
+                    Órdenes con neto cero
+                </span>
+                <span class="resumen-numero">{{ n_neto_cero|default:0 }}</span>
             </a>
 
             <a href="{% querystring estado='PENDIENTE' page=None %}"
-            class="resumen-item resumen-pendiente">
+                class="resumen-item resumen-pendiente {% if estado_sel == 'PENDIENTE' %}activo{% endif %}">
                 <span class="resumen-texto">
                     <i class="bi bi-clock me-1"></i>
                     Pendientes CICB
                 </span>
-                <span class="resumen-numero">{{ n_pendientes }}</span>
+                <span class="resumen-numero">{{ n_pendientes|default:0 }}</span>
             </a>
-
         </div>
-
     </div>
-
-
 
     {% if not mostrar_pendientes %}
 
-    <!-- Tabla de conciliación SAP: UNA FILA POR ORDEN -->
+    <!-- RESULTADOS DE CONCILIACIÓN -->
     <div class="panel mb-4">
         <div class="panel-heading d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div>
-                <h2 class="h6 fw-bold mb-1">Resultado de verificación de material instalado CICB vs SAP</h2>
+                <h2 class="h6 fw-bold mb-1">
+                    Resultado de verificación CICB vs SAP
+                </h2>
                 <p class="text-muted small mb-0">
-                    Cada orden con todos sus materiales. La orden es error si cualquiera de sus materiales falla.
+                    Comparación de documento, material, orden y cuenta contrato en ambos sistemas.
                 </p>
             </div>
+
             <span class="badge text-bg-light border">
                 {{ page_obj.paginator.count }} órdenes
             </span>
@@ -618,93 +516,193 @@
             <table class="table table-hover align-middle">
                 <thead>
                     <tr>
-                        <th>Orden</th>
-                        <th style="min-width:520px">
-                            <div class="d-flex">
-                                <span style="flex:2">Material</span>
-                                <span style="flex:1" class="text-center">CICB</span>
-                                <span style="flex:1" class="text-center">SAP</span>
-                                <span style="flex:3">Resultado</span>
-                            </div>
-                        </th>
-                        <th>Resultado de la orden</th>
+                        <th rowspan="2">Orden / Técnico</th>
+                        <th rowspan="2">Producto</th>
+                        <th colspan="3" class="five-head">CICB</th>
+                        <th colspan="4" class="sap-head">SAP</th>
+                        <th rowspan="2">Resultado</th>
+                    </tr>
+                    <tr>
+                        <th class="five-head">Material</th>
+                        <th class="five-head">Orden</th>
+                        <th class="five-head">Cuenta</th>
+
+                        <th class="sap-head">Doc. material</th>
+                        <th class="sap-head">Material</th>
+                        <th class="sap-head">Orden</th>
+                        <th class="sap-head">Cuenta</th>
                     </tr>
                 </thead>
 
                 <tbody>
-                {% for o in ordenes %}
-                    <tr class="{% if o.estado == 'ERROR' %}fila-error{% else %}fila-correcta{% endif %}">
+                    {% for o in ordenes %}
+                        {% for r in o.materiales %}
+                        <tr>
+                            <!-- ORDEN -->
+                            {% if forloop.first %}
+                            <td rowspan="{{ o.materiales|length }}" class="text-nowrap">
+                                <div class="fw-bold">
+                                    {{ o.orden|default:"—" }}
+                                </div>
 
-                        <!-- ORDEN -->
-                        <td class="text-start text-nowrap">
-                            <div class="fw-bold">{{ o.orden }}</div>
-                            <div class="small text-muted">Cuenta: {{ o.cuenta|default:"—" }}</div>
-                            <div class="small text-muted">
-                                {% if o.tecnico %}{{ o.tecnico.get_full_name|default:o.tecnico.username }}{% else %}—{% endif %}
-                            </div>
-                            <div class="small text-muted">SAP: {{ o.fecha|default:"—" }}</div>
-                        </td>
+                                <div class="small text-muted">
+                                    Cuenta: {{ o.cuenta|default:"—" }}
+                                </div>
 
-                        <!-- MATERIALES -->
-                        <td class="p-0">
-                            <table class="table table-sm mb-0">
-                                {% for r in o.materiales %}
-                                <tr>
-                                    <td class="text-start" style="width:34%">
-                                        <div class="fw-semibold">
-                                            {% if r.producto %}{{ r.producto.nombre_completo }}{% else %}{{ r.codigo_producto|default:"Sin identificar" }}{% endif %}
-                                        </div>
-                                        <div class="small text-muted">Código: {{ r.codigo_producto|default:"—" }}</div>
-                                    </td>
+                                <div class="small text-muted">
+                                    {% if o.tecnico %}
+                                        {{ o.tecnico.get_full_name|default:o.tecnico.username }}
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                </div>
 
-                                    <td class="text-center five-cell {% if r.estado == 'ERROR' and r.comparacion.cantidad %}valor-diferente{% endif %}"
-                                        style="width:15%">
-                                        {% if r.comparacion.cantidad %}{{ r.comparacion.cantidad.five|default:"0" }}{% else %}—{% endif %}
-                                    </td>
-
-                                    <td class="text-center sap-cell {% if r.estado == 'ERROR' and r.comparacion.cantidad %}valor-diferente{% endif %}"
-                                        style="width:15%">
-                                        {{ r.cantidad_sap_original|default:"—" }}
-                                    </td>
-
-                                    <td class="text-start">
-                                        {% if r.estado == "OK" %}
-                                            <span class="status-badge status-ok">Coincide</span>
-                                        {% else %}
-                                            <span class="status-badge status-error">{{ r.get_tipo_error_display|default:r.tipo_error }}</span>
-                                            <div class="diagnostic small mt-1">{{ r.diagnostico|default:r.error }}</div>
-                                        {% endif %}
-                                    </td>
-                                </tr>
-                                {% endfor %}
-                            </table>
-                        </td>
-
-                        <!-- RESULTADO DE LA ORDEN -->
-                        <td class="text-start">
-                            {% if o.estado == "OK" %}
-                                <span class="status-badge status-ok">Orden conciliada</span>
-                            {% else %}
-                                <span class="status-badge status-error">
-                                    ERROR · {{ o.n_error }} de {{ o.materiales|length }} materiales
-                                </span>
-                                {% for t in o.tipos %}
-                                    <div class="small mt-2">
-                                        <b>{{ t.etiqueta }}</b>
-                                        <div class="text-muted">Qué hacer: {{ t.accion }}</div>
-                                    </div>
-                                {% endfor %}
+                                <div class="small text-muted">
+                                    SAP: {{ o.fecha|default:"—" }}
+                                </div>
+                            </td>
                             {% endif %}
-                        </td>
-                    </tr>
-                {% empty %}
-                    <tr>
-                        <td colspan="3" class="empty-state">
-                            <div class="fw-semibold mb-1">No hay órdenes para mostrar</div>
-                            <div class="small">Pruebe con otros filtros.</div>
-                        </td>
-                    </tr>
-                {% endfor %}
+
+                            <!-- PRODUCTO -->
+                            <td>
+                                <div class="fw-semibold">
+                                    {% if r.producto %}
+                                        {{ r.producto.nombre_completo }}
+                                    {% else %}
+                                        {{ r.codigo_producto|default:"Sin identificar" }}
+                                    {% endif %}
+                                </div>
+                                <div class="small text-muted">
+                                    Código: {{ r.codigo_producto|default:"—" }}
+                                </div>
+                            </td>
+
+                            <!-- CICB: MATERIAL -->
+                            <td class="celda-five{% if not r.producto %} valor-ausente{% endif %}">
+                                {{ r.producto.codigo_producto|default:"—" }}
+                            </td>
+
+                            <!-- CICB: ORDEN -->
+                            <td class="celda-five{% if not r.operacion %} valor-ausente{% endif %}">
+                                {{ r.operacion.numero_orden|default:"—" }}
+                            </td>
+
+                            <!-- CICB: CUENTA -->
+                            <td class="celda-five{% if not r.operacion %} valor-ausente{% endif %}">
+                                {{ r.operacion.numero_cuenta_contrato|default:"—" }}
+                            </td>
+
+                            <!-- SAP: DOCUMENTO MATERIAL -->
+                            <td class="celda-sap text-nowrap">
+                                {{ r.documento_material|default:"—" }}
+                            </td>
+
+                            <!-- SAP: MATERIAL -->
+                            <td class="celda-sap{% if r.producto and r.producto.codigo_producto != r.codigo_producto %} valor-diferente{% endif %}">
+                                {{ r.codigo_producto|default:"—" }}
+                            </td>
+
+                            <!-- SAP: ORDEN -->
+                            <td class="celda-sap{% if r.operacion and r.operacion.numero_orden != r.numero_orden %} valor-diferente{% endif %}">
+                                {{ r.numero_orden|default:"—" }}
+                            </td>
+
+                            <!-- SAP: CUENTA -->
+                            <td class="celda-sap{% if r.operacion and r.operacion.numero_cuenta_contrato != r.cuenta_contrato %} valor-diferente{% endif %}">
+                                {{ r.cuenta_contrato|default:"—" }}
+                            </td>
+
+                            <!-- RESULTADO DEL MATERIAL -->
+                            <td>
+                                {% if r.estado == "OK" %}
+                                    <span class="status-badge status-ok">
+                                        Coincide
+                                    </span>
+
+                                {% elif r.estado == "NETO_CERO" %}
+                                    <span class="status-badge status-neto">
+                                        Neto cero
+                                    </span>
+
+                                {% elif r.estado == "IGNORADO" %}
+                                    <span class="status-badge status-neto">
+                                        Ignorado
+                                    </span>
+
+                                {% else %}
+                                    <span class="status-badge status-error">
+                                        {{ r.tipo_error_label|default:r.tipo_error|default:"Diferencia" }}
+                                    </span>
+
+                                    {% if r.diagnostico or r.error %}
+                                        <div class="diagnostic mt-1">
+                                            {{ r.diagnostico|default:r.error }}
+                                        </div>
+                                    {% endif %}
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="10" class="empty-state">
+                                Esta orden no tiene materiales para mostrar.
+                            </td>
+                        </tr>
+                        {% endfor %}
+
+                        <!-- RESUMEN DE LA ORDEN -->
+                        {% if o.materiales %}
+                        <tr>
+                            <td colspan="10" class="bg-light">
+                                <div class="d-flex align-items-center gap-2 flex-wrap">
+                                    <strong>Resultado de la orden:</strong>
+
+                                    {% if o.estado == "OK" %}
+                                        <span class="status-badge status-ok">
+                                            Orden conciliada
+                                        </span>
+
+                                    {% elif o.estado == "NETO_CERO" %}
+                                        <span class="status-badge status-neto">
+                                            Neto cero
+                                        </span>
+
+                                    {% else %}
+                                        <span class="status-badge status-error">
+                                            Diferencias · {{ o.n_error|default:0 }}
+                                            materiales
+                                        </span>
+                                    {% endif %}
+                                </div>
+
+                                {% if o.tipos %}
+                                    <div class="d-flex flex-wrap gap-3 mt-2">
+                                        {% for t in o.tipos %}
+                                            <div class="small">
+                                                <strong>{{ t.etiqueta }}</strong>
+                                                <span class="text-muted">
+                                                    — {{ t.accion }}
+                                                </span>
+                                            </div>
+                                        {% endfor %}
+                                    </div>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endif %}
+
+                    {% empty %}
+                        <tr>
+                            <td colspan="10" class="empty-state">
+                                <div class="fw-semibold mb-1">
+                                    No hay órdenes para mostrar
+                                </div>
+                                <div class="small">
+                                    Pruebe con otros filtros.
+                                </div>
+                            </td>
+                        </tr>
+                    {% endfor %}
                 </tbody>
             </table>
         </div>
@@ -714,40 +712,56 @@
             <div class="small text-muted">
                 Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}
             </div>
+
             <nav aria-label="Paginación de conciliación">
                 <ul class="pagination pagination-sm mb-0">
                     {% if page_obj.has_previous %}
-                    <li class="page-item"><a class="page-link"
-                        href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Anterior</a></li>
+                        <li class="page-item">
+                            <a class="page-link"
+                               href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">
+                                Anterior
+                            </a>
+                        </li>
                     {% else %}
-                    <li class="page-item disabled"><span class="page-link">Anterior</span></li>
+                        <li class="page-item disabled">
+                            <span class="page-link">Anterior</span>
+                        </li>
                     {% endif %}
+
                     {% if page_obj.has_next %}
-                    <li class="page-item"><a class="page-link"
-                        href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Siguiente</a></li>
+                        <li class="page-item">
+                            <a class="page-link"
+                               href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.next_page_number }}">
+                                Siguiente
+                            </a>
+                        </li>
                     {% else %}
-                    <li class="page-item disabled"><span class="page-link">Siguiente</span></li>
+                        <li class="page-item disabled">
+                            <span class="page-link">Siguiente</span>
+                        </li>
                     {% endif %}
                 </ul>
             </nav>
         </div>
         {% endif %}
     </div>
+
     {% endif %}
 
     {% if not estado_sel or mostrar_pendientes %}
 
-    <!-- Equipos instalados pendientes -->
+    <!-- INSTALADOS PENDIENTES -->
     <div class="panel">
         <div class="panel-heading d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div>
                 <h2 class="h6 fw-bold mb-1">
-                    Material Instalado en CICB pendientes para Verificar en Sap
+                    Material instalado en CICB pendiente de verificar en SAP
                 </h2>
                 <p class="text-muted small mb-0">
-                    Materiales instalados que no aparecen en SAP
+                    Materiales instalados que todavía no aparecen en la conciliación SAP
                 </p>
             </div>
+
             <span class="status-badge status-pending">
                 {{ instalados_pendientes|length }} pendientes
             </span>
@@ -767,10 +781,11 @@
                         <th>Estado</th>
                     </tr>
                 </thead>
+
                 <tbody>
                     {% for a in instalados_pendientes %}
                     <tr class="fila-pendiente">
-                        <td class="identifier">
+                        <td class="text-nowrap">
                             {% if a.unidad_serializada_id %}
                                 {{ a.unidad_serializada.numero_serie|default:a.unidad_serializada.codigo }}
                             {% else %}
@@ -778,9 +793,7 @@
                             {% endif %}
                         </td>
 
-                        <td>
-                            {{ a.producto.nombre_completo }}
-                        </td>
+                        <td>{{ a.producto.nombre_completo }}</td>
 
                         <td>
                             {% if a.operacion_id %}
@@ -824,6 +837,7 @@
                             </span>
                         </td>
                     </tr>
+
                     {% empty %}
                     <tr>
                         <td colspan="8" class="empty-state">

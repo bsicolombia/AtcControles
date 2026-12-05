@@ -1,20 +1,12 @@
-# almacen/context_processors.py
-#
-# Datos para las tres burbujas flotantes:
-#   _burbuja_inconsistencias.html -> inconsistencias_burbuja  (burbuja_inc)
-#   _burbuja_sap.html             -> sap_burbuja              (burbuja_sap)
-#   _burbuja_almacen.html         -> almacen_burbuja          (burbuja_alm)
-
 import logging
 from django.db.models.functions import Trim, Upper
 from django.core.cache import cache
 from django.db.models import Count
-from operaciones.models import CargaInventario, CargaStock, RegistroStock
+from operaciones.models import Iq09, MB52, RegistroStock
 from usuarios.roles import ROLES_ALMACEN, tiene_rol
 from .config_sap import CODIGOS_EXCLUIDOS_VANTI
 from .etiquetas import ETIQUETAS_ERRORES
 from .models import Inconsistencia
-from operaciones.models import CargaInventario
 
 log = logging.getLogger(__name__)
 
@@ -93,10 +85,10 @@ CLAVE_SAP = "burbuja_sap_v2"      # cambia la clave para limpiar el caché viejo
 
 def _calcular_sap():
     from operaciones import services_sap
-    from operaciones.models import CargaSAP, RegistroSAP
+    from operaciones.models import Mb51, RegistroSAP
 
     E = RegistroSAP.Estado
-    ultima = CargaSAP.objects.order_by("-fecha", "-pk").first()
+    ultima = Mb51.objects.order_by("-fecha", "-pk").first()
 
     if not ultima:
         return {"pendientes": 0, "ok": 0, "error": 0, "total": 0,
@@ -141,7 +133,7 @@ def _calcular_almacen():
     # Última carga de cada categoría
     ultimas = {}
     for c in (
-        CargaInventario.objects.select_related("categoria")
+        Iq09.objects.select_related("categoria")
         .order_by("-fecha", "-pk")[:50]
     ):
         ultimas.setdefault(c.categoria_id, c)
@@ -187,7 +179,7 @@ def almacen_burbuja(request):
 
     # Ya está viendo el detalle de una carga: no hace falta la burbuja.
     match = getattr(request, "resolver_match", None)
-    if match and match.url_name == "carga_inventario_detalle":
+    if match and match.url_name == "iq09_detalle":
         return {}
 
     try:
@@ -202,13 +194,12 @@ def almacen_burbuja(request):
 # 4) Stock por material: MB52 vs Five
 # ------------------------------------------------------------------
 def _calcular_stock():
-    carga = CargaStock.objects.order_by("-fecha", "-pk").first()
+    carga = MB52.objects.order_by("-fecha", "-pk").first()
     if not carga:
         return {"hay_datos": False}
 
     FALTANTE = RegistroStock.TipoError.NO_EN_MB52
 
-    # Mismo criterio que CargaStockDetalleView._base(): solo materiales VANTI
     base = (
         carga.registros
         .annotate(_cod=Upper(Trim("codigo_producto")))
@@ -266,7 +257,7 @@ def stock_burbuja(request):
 
     # Ya está viendo el detalle de una carga MB52: no hace falta la burbuja.
     match = getattr(request, "resolver_match", None)
-    if match and match.url_name == "carga_stock_detalle":
+    if match and match.url_name == "mb52_detalle":
         return {}
 
     try:

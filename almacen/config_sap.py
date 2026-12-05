@@ -1,23 +1,25 @@
-# almacen/config_sap.py
 import re
 import unicodedata
+
 from datetime import date
+
+
 FECHA_INICIO_CONCILIACION = None
-# «Status sistema» de SAP que significa "está en el almacén"
+
 STATUS_ALMACEN = {"ALMA"}
 
 CODIGOS_EXCLUIDOS_VANTI = {
     "N01", "N02", "N03", "N04", "N05", "N06", "N07", "N08", "N09", "N10",
-    "N11", "N12", "N13", "N14", "N15", "N16", "U01", "U02", "UHH1",
+    "N11", "N12", "N13", "N14", "N15", "U01", "U02", "UHH1",
     "C1", "C2", "CC1", "CC2", "B1", "AC", "FA", "FM",
 }
-MATERIALES_SIN_ALERTA = set() 
-# Tipos de operación cuyo material instalado SAP todavía ve en el almacén
-TIPOS_SIN_ODS = ["WM-Reparación sin ods centro de medición"]
 
-# ---------------------------------------------------------------------
-# MB51: qué materiales se cruzan contra CICB
-# ---------------------------------------------------------------------
+MATERIALES_SIN_ALERTA = set()
+
+TIPOS_SIN_ODS = [
+    "WM-Reparación sin ods centro de medición"
+]
+
 MATERIALES_CONCILIABLES = {
     "2000005", "2000007", "2000009", "2000013", "2000063", "2000064",
     "2000905", "2000906", "2000925", "2000926", "2000927", "2001006",
@@ -30,39 +32,60 @@ MATERIALES_CONCILIABLES = {
     "T81", "T82", "EM01", "EM02", "EM03",
 }
 
-# Clases de movimiento que se ignoran del cruce (ej. {"Z27"} si no son órdenes de campo)
-CLASES_IGNORADAS = set()
-
-# SAP suele contabilizar con retraso: no se exige que una instalación de CICB
-# aparezca en SAP si es más reciente que (fecha del archivo - estos días).
 DIAS_GRACIA_SAP = 3
 
-# ---------------------------------------------------------------------
 # Tipos de movimiento
-# ---------------------------------------------------------------------
-CONSUMO = "CONSUMO"            # Z impar  (Z03, Z05, Z15, Z17, Z19, Z27...) -> se instaló
-CORRECCION = "CORRECCION"      # Z par    (Z06, Z18, Z28...) -> SAP devuelve al stock
-RECEPCION = "RECEPCION"        # 311, 101 -> VANTI entrega a BSI
-DEV_RECEPCION = "DEV_RECEPCION"  # 312 -> anula una recepción
-AJUSTE = "AJUSTE"              # 702, 708 -> cuadres de auditoría (se pierde material)
-TRASLADO = "TRASLADO"          # 313, 314, 321, 344
+CONSUMO = "CONSUMO"
+CORRECCION = "CORRECCION"
+RECEPCION = "RECEPCION"
+AJUSTE = "AJUSTE"
 OTRO = "OTRO"
 
-TIPOS_CON_ORDEN = (CONSUMO, CORRECCION)
+TIPOS_CON_ORDEN = (
+    CONSUMO,
+    CORRECCION,
+)
 
+# Únicamente estas clases fijas se reconocen.
 _FIJOS = {
-    "311": RECEPCION, "101": RECEPCION, "312": DEV_RECEPCION,
-    "702": AJUSTE, "708": AJUSTE,
-    "313": TRASLADO, "314": TRASLADO, "321": TRASLADO, "344": TRASLADO,
+    "311": RECEPCION,
+    "702": AJUSTE,
+    "708": AJUSTE,
 }
 
 
 def tipo_movimiento(clase):
+    """
+    Clasifica exclusivamente:
+    311       = entrega VANTI a BSI
+    702/708   = ajustes de auditoría
+    Z impar   = instalación
+    Z par     = corrección
+
+    Las demás clases quedan como OTRO y deben ignorarse.
+    """
+
     c = str(clase or "").strip().upper()
+
+    if c in _FIJOS:
+        return _FIJOS[c]
+
     m = re.fullmatch(r"Z(\d{2})", c)
+
     if m:
-        return CONSUMO if int(m.group(1)) % 2 else CORRECCION
-    return _FIJOS.get(c, OTRO)
+        numero = int(m.group(1))
+
+        return CONSUMO if numero % 2 else CORRECCION
+
+    return OTRO
+
+
+def movimiento_permitido(clase):
+    """
+    Indica si una clase SAP está dentro del alcance.
+    """
+
+    return tipo_movimiento(clase) != OTRO
 
 
 class ErrorConfiguracion(Exception):
@@ -70,26 +93,58 @@ class ErrorConfiguracion(Exception):
 
 
 def normalizar(texto):
-    s = unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode()
+    s = (
+        unicodedata.normalize("NFKD", str(texto or ""))
+        .encode("ascii", "ignore")
+        .decode()
+    )
+
     return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
 
 
 def tipos_sin_ods(estricto=False):
-    """TipoOperacion que corresponden a TIPOS_SIN_ODS (ignora mayúsculas y tildes)."""
     from operaciones.models import TipoOperacion
 
-    buscados = {normalizar(n): n for n in TIPOS_SIN_ODS}
+    buscados = {
+        normalizar(n): n
+        for n in TIPOS_SIN_ODS
+    }
+
     todos = list(TipoOperacion.objects.all())
-    encontrados = [t for t in todos if normalizar(t.nombre) in buscados]
+
+    encontrados = [
+        t for t in todos
+        if normalizar(t.nombre) in buscados
+    ]
 
     if estricto:
-        hallados = {normalizar(t.nombre) for t in encontrados}
-        faltan = [n for k, n in buscados.items() if k not in hallados]
+        hallados = {
+            normalizar(t.nombre)
+            for t in encontrados
+        }
+
+        faltan = [
+            n for k, n in buscados.items()
+            if k not in hallados
+        ]
+
         if faltan:
-            parecidos = [t.nombre for t in todos if "sin ods" in normalizar(t.nombre)][:8]
+            parecidos = [
+                t.nombre
+                for t in todos
+                if "sin ods" in normalizar(t.nombre)
+            ][:8]
+
             raise ErrorConfiguracion(
-                "No encontré el tipo de operación «" + "», «".join(faltan) + "»."
-                + (" Tipos parecidos: " + "; ".join(parecidos) + "." if parecidos else "")
-                + " Ajuste TIPOS_SIN_ODS en almacen/config_sap.py con el nombre exacto."
+                "No encontré el tipo de operación "
+                + "«" + "», «".join(faltan) + "»."
+                + (
+                    " Tipos parecidos: "
+                    + "; ".join(parecidos) + "."
+                    if parecidos else ""
+                )
+                + " Ajuste TIPOS_SIN_ODS en almacen/config_sap.py "
+                  "con el nombre exacto."
             )
+
     return encontrados

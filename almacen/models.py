@@ -12,7 +12,11 @@ def ruta_remision(instance, filename):
     # Retorna la ruta: media/remisiones_ingreso/NUMERO_REMISION.ext
     return os.path.join("remisiones_ingreso", f"{nombre_limpio}.{ext}")
 
+import os
 
+def nombre_comprobante_remision(instance, filename):
+    extension = os.path.splitext(filename)[1].lower()
+    return f"remisiones/{instance.numero_remision}{extension}"
 class RemisionIngreso(models.Model):
     numero_remision = models.CharField(
         "Número de orden / remisión",
@@ -20,11 +24,10 @@ class RemisionIngreso(models.Model):
         unique=True
     )
     
-    comprobante_imagen = models.ImageField(
-        "Foto del comprobante",
-        upload_to=ruta_remision,
+    comprobante_imagen = models.FileField(
+        upload_to=nombre_comprobante_remision,
         blank=True,
-        null=True
+        null=True,
     )
     
     fecha_recibo_bsi = models.DateField(

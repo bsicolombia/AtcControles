@@ -28,7 +28,7 @@ class Migration(migrations.Migration):
                 ('cliente', models.CharField(blank=True, max_length=20)),
                 ('usuario_sap', models.CharField(blank=True, max_length=20)),
                 ('manual', models.BooleanField(default=False)),
-                ('carga', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='movimientos', to='operaciones.cargasap')),
+                ('carga', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='movimientos', to='operaciones.mb51')),
             ],
             options={
                 'ordering': ['-fecha', 'fila'],

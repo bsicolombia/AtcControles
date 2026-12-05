@@ -55,7 +55,7 @@
 
       <!-- ALMACÉN: una sección por categoría cargada -->
       {% for a in burbuja_conc.almacen %}
-        {% url 'almacen:carga_inventario_detalle' a.pk as url_det %}
+        {% url 'almacen:iq09_detalle' a.pk as url_det %}
         <div class="bconc-sec">
           <a href="{{ url_det }}">
             Almacén · {{ a.categoria }}
@@ -83,7 +83,7 @@
           </li>
         </ul>
       {% empty %}
-        <div class="bconc-sec"><a href="{% url 'almacen:carga_inventario' %}">Almacén · sin cargas aún</a></div>
+        <div class="bconc-sec"><a href="{% url 'almacen:iq09' %}">Almacén · sin cargas aún</a></div>
         <ul><li class="mas">Suba el Excel de SAP del almacén para comparar.</li></ul>
       {% endfor %}
 

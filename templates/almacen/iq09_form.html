@@ -1,7 +1,7 @@
 {% extends "carga_base.html" %}
 
 {% block enlace_historial %}
-<a class="btn btn-outline-primary" href="{% url 'almacen:carga_inventario_historial' %}">Historial de cargas</a>
+<a class="btn btn-outline-primary" href="{% url 'almacen:iq09_plantilla' %}">Historial de cargas</a>
 {% endblock %}
 
 {% block instrucciones %}
@@ -23,5 +23,5 @@ Lo que esté disponible en el sistema y no venga en el archivo se reporta como f
 {% endblock %}
 
 {% block plantilla %}
-<a href="{% url 'almacen:carga_inventario_plantilla' %}" class="btn btn-dark ms-auto">↓ Descargar plantilla Excel</a>
+<a href="{% url 'almacen:iq09_plantilla' %}" class="btn btn-dark ms-auto">↓ Descargar plantilla Excel</a>
 {% endblock %}

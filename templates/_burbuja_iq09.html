@@ -14,7 +14,7 @@
     <div class="bub-nombre">IQ09 · Almacén vs SAP</div>
 
     <a class="bub-titulo"
-       href="{% url 'almacen:carga_inventario_detalle' burbuja_alm.destino_pk %}?ver={{ burbuja_alm.destino_ver }}">
+       href="{% url 'almacen:iq09_detalle' burbuja_alm.destino_pk %}?ver={{ burbuja_alm.destino_ver }}">
       {% if burbuja_alm.total %}
         <strong>{{ burbuja_alm.total }}</strong> por revisar
       {% else %}
@@ -24,7 +24,7 @@
 
     <div class="bub-scroll">
       {% for a in burbuja_alm.categorias %}
-        {% url 'almacen:carga_inventario_detalle' a.pk as url_det %}
+        {% url 'almacen:iq09_detalle' a.pk as url_det %}
 
         <div class="bub-sec">
           <a href="{{ url_det }}">

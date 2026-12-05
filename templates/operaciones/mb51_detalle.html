@@ -631,7 +631,7 @@
                     Ver CICB vs SAP
                 </a>
                 <a class="btn btn-outline-secondary btn-sm"
-                   href="{% url 'operaciones:carga_sap_historial' %}">
+                   href="{% url 'operaciones:mb51_historial' %}">
                     <i class="bi bi-clock-history me-1"></i>
                     Historial
                 </a>
@@ -647,7 +647,7 @@
     ================================================== -->
     <div class="sap-stats-row">
 
-        <a href="{% url 'operaciones:carga_sap_detalle' carga.pk %}"
+        <a href="{% url 'operaciones:mb51_detalle' carga.pk %}"
            class="card sap-stat s-total {% if not estado_sel %}is-active{% endif %}">
             <div class="sap-stat-icon"><i class="bi bi-diagram-3"></i></div>
             <div>
@@ -919,7 +919,7 @@
                         <i class="bi bi-funnel me-1"></i>Filtrar
                     </button>
                     <a class="btn btn-outline-secondary btn-sm flex-fill"
-                       href="{% url 'operaciones:carga_sap_detalle' carga.pk %}">
+                       href="{% url 'operaciones:mb51_detalle' carga.pk %}">
                         <i class="bi bi-x-circle me-1"></i>Limpiar
                     </a>
                 </div>
