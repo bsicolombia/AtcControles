@@ -77,7 +77,18 @@ document.addEventListener("DOMContentLoaded", function () {
     var tsTecnico = tecnico
         ? new TomSelect(tecnico, {
             placeholder: "Escriba para buscar un técnico...",
-            maxOptions: 200
+            maxOptions: 200,
+            valueField: "value",
+            labelField: "text",
+            searchField: ["text"],
+            render: {
+                option: function(data, escape) {
+                    return "<div>" + escape(data.text) + "</div>";
+                },
+                item: function(data, escape) {
+                    return "<div>" + escape(data.text) + "</div>";
+                }
+            }
         })
         : null;
 

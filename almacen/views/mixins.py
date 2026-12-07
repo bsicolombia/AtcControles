@@ -1,4 +1,5 @@
-
+from django.urls import reverse_lazy, reverse
+from django.db.models import Q
 
 # ============================================================
 # UTILIDADES

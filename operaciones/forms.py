@@ -1,5 +1,5 @@
 import json
-
+from django.utils import timezone
 from django import forms
 from django.contrib.auth import get_user_model
 from django.core.validators import FileExtensionValidator
@@ -12,6 +12,15 @@ from .models import (
     TipoOperacion, validar_tamano_archivo,
 )
 
+class TipoOperacionSelect(forms.Select):
+    def create_option(self, name, value, label, selected, index,
+                      subindex=None, attrs=None):
+        option = super().create_option(
+            name, value, label, selected, index, subindex=subindex, attrs=attrs)
+        instancia = getattr(value, "instance", None)
+        if instancia:
+            option["attrs"]["data-ods"] = (instancia.codigo_ods or "").strip().upper()
+        return option
 
 class ActividadSelect(forms.Select):
     def create_option(self, name, value, label, selected, index,
@@ -161,6 +170,27 @@ class OperacionEditarForm(forms.ModelForm):
                     self.add_error("numero_ivt", str(e))
         return data
 
+    def clean_fecha_operacion(self):
+        fecha = self.cleaned_data.get("fecha_operacion")
+
+        if fecha and fecha > timezone.localdate():
+            raise forms.ValidationError(
+                "La fecha de operación no puede ser superior a hoy."
+            )
+
+        return fecha
+
+
+    def clean_fecha_ejecucion(self):
+        fecha = self.cleaned_data.get("fecha_ejecucion")
+
+        if fecha and fecha > timezone.localdate():
+            raise forms.ValidationError(
+                "La fecha de ejecución no puede ser superior a hoy."
+            )
+
+        return fecha
+
 class ActividadSelect(forms.Select):
     def create_option(self, name, value, label, selected, index,
                       subindex=None, attrs=None):
@@ -205,9 +235,14 @@ class AnomaliaSelect(forms.Select):
         return option
 
 def _estados_orden():
-    validos = {e.value for e in (Operacion.ESTADOS_EJECUTADOS | Operacion.ESTADOS_NEGATIVOS)}
+    validos = {
+        e.value
+        for e in (
+            Operacion.ESTADOS_EJECUTADOS |
+            Operacion.ESTADOS_NEGATIVOS
+        )
+    }
     return [(v, l) for v, l in Operacion.Estado.choices if v in validos]
-
 
 class DatosOperacionForm(EstiloMixin, forms.Form):
     """Datos comunes de una operación."""
@@ -217,6 +252,8 @@ class DatosOperacionForm(EstiloMixin, forms.Form):
         queryset=TipoOperacion.objects.filter(activo=True),
         empty_label="Seleccione un tipo de operación",
         required=True,
+        widget=TipoOperacionSelect(),
+
     )
 
     actividad = forms.ModelChoiceField(
@@ -351,6 +388,16 @@ class DatosOperacionForm(EstiloMixin, forms.Form):
             )
 
         return numero
+
+    def clean_fecha_instalacion(self):
+        fecha = self.cleaned_data.get("fecha_instalacion")
+
+        if fecha and fecha > timezone.localdate():
+            raise forms.ValidationError(
+                "La fecha de instalación no puede ser superior a hoy."
+            )
+
+        return fecha
 
     def clean(self):
         data = super().clean()
@@ -494,6 +541,22 @@ class InstalacionForm(DatosOperacionForm):
                 f"tiene {pendiente} pendiente(s) por instalar."
             )
 
+    def clean(self):
+        data = super().clean()
+
+        tipo = data.get("tipo_operacion")
+
+        if tipo and self.asignacion:
+            try:
+                services.validar_material_ods(
+                    tipo.codigo_ods,                # <- ajusta al nombre real del campo
+                    self.asignacion.producto,
+                )
+            except services.ErrorInventario as e:
+                self.add_error("tipo_operacion", str(e))
+
+        return data
+
     def clean_cantidad(self):
         cantidad = self.cleaned_data["cantidad"]
 
@@ -570,7 +633,7 @@ class Iq09Form(EstiloMixin, forms.Form):
     )
     archivo = forms.FileField(
         label="Archivo Excel (.xlsx)",
-        help_text="Máximo 5 MB.",
+        help_text="Máximo 30 MB.",
         widget=forms.FileInput(attrs={"accept": ".xlsx"}),
     )
     observaciones = forms.CharField(
@@ -587,10 +650,17 @@ class Iq09Form(EstiloMixin, forms.Form):
 
     def clean_archivo(self):
         f = self.cleaned_data["archivo"]
+
         if not f.name.lower().endswith(".xlsx"):
-            raise forms.ValidationError("El archivo debe tener formato .xlsx.")
-        if f.size > 5 * 1024 * 1024:
-            raise forms.ValidationError("El archivo no puede superar 5 MB.")
+            raise forms.ValidationError(
+                "El archivo debe tener formato .xlsx."
+            )
+
+        if f.size > 30 * 1024 * 1024:
+            raise forms.ValidationError(
+                "El archivo no puede superar 30 MB."
+            )
+
         return f
 
 class MB52Form(EstiloMixin, forms.Form):
@@ -610,3 +680,4 @@ class MB52Form(EstiloMixin, forms.Form):
         if f.size > 10 * 1024 * 1024:
             raise forms.ValidationError("El archivo no puede superar 10 MB.")
         return f
+

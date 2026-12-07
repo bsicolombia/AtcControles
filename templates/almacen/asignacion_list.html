@@ -937,10 +937,13 @@
             <label for="f-estado">Estado de la asignación</label>
             <select id="f-estado" class="input select-estado" name="estado" onchange="this.form.submit()">
                 <option value="">Todos los estados</option>
+
                 {% for valor, etiqueta in estados %}
-                    <option value="{{ valor }}" {% if estado_sel == valor %}selected{% endif %}>
-                        {{ etiqueta }}
-                    </option>
+                    {% if valor != "DEVUELTA" %}
+                        <option value="{{ valor }}" {% if estado_sel == valor %}selected{% endif %}>
+                            {{ etiqueta }}
+                        </option>
+                    {% endif %}
                 {% endfor %}
             </select>
         </div>

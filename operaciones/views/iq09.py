@@ -96,7 +96,7 @@ class HistorialIq09View(RolRequeridoMixin, ListView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        g = self.request.GE
+        g = self.request.GET
         p = g.copy(); p.pop("page", None)
         ctx.update(querystring=p.urlencode(), categorias=Categoria.objects.exclude(prefijo=""),
                    categoria_sel=g.get("categoria", ""), desde=g.get("desde", ""), hasta=g.get("hasta", ""))

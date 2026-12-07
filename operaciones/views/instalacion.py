@@ -62,6 +62,8 @@ class TecnicoAsignacionesView(RolRequeridoMixin, TemplateView):
                 "almacen:tecnico_asignaciones", kwargs={"pk": self.tecnico.pk},
             )
 
+        ctx["materiales_por_ods"] = services.materiales_por_ods_json()
+
         ctx["cancelar_url"] = cancelar_url
         ctx["tecnico"] = self.tecnico
         ctx["pend_cantidad"] = pend_cantidad
@@ -235,6 +237,11 @@ class AsignacionInstalarView(FormPageMixin, RolRequeridoMixin, FormView):
             if a.unidad_serializada
             else f"{a.cantidad_pendiente} × {a.producto.nombre_completo}"
         )
+
+        ctx["materiales_por_ods"] = {
+            ods: sorted(codigos)
+            for ods, codigos in services.MATERIALES_POR_ODS.items()
+        }
 
         ctx["asignacion"] = a
         ctx["subtitulo"] = f"{detalle} · asignado a {a.tecnico}"
@@ -455,6 +462,7 @@ def editar_instalacion(request, pk):
         "tecnico": operacion.tecnico,
         "payload_previo": payload_previo,
         "modo_edicion": True,
+        "materiales_por_ods": services.materiales_por_ods_json(),
         "pend_cantidad": pend_cantidad,
         "pend_seriales": pend_seriales,
         "productos_serializados": Producto.objects.filter(

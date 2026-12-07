@@ -1,4 +1,3 @@
-django
 {% extends "base.html" %}
 {% load static %}
 
@@ -139,6 +138,7 @@ django
   {{ pend_seriales|json_script:"pend-seriales" }}
   {{ tipos_inconsistencia|json_script:"tipos-inc" }}
   {{ payload_previo|json_script:"payload-previo" }}
+  {{ materiales_por_ods|json_script:"materiales-ods" }}
 
   <form method="post" id="form-instalar" enctype="multipart/form-data" autocomplete="off">
     {% csrf_token %}
@@ -198,6 +198,7 @@ django
                 </option>
               {% endfor %}
             </select>
+
             <div class="msg" id="stock"></div>
 
             <div class="row">
@@ -219,6 +220,7 @@ django
                 {% for p in productos_serializados %}
                   <option
                     value="{{ p.pk }}"
+                    data-codigo="{{ p.codigo_producto }}"
                     data-categoria-id="{{ p.categoria_id }}"
                     data-categoria-nombre="{{ p.categoria.nombre }}"
                     data-max-orden="{{ p.categoria.max_por_orden|default_if_none:'' }}"
@@ -480,8 +482,6 @@ django
             box.textContent = "No hay material por cantidad asignado pendiente.";
             return;
         }
-
-        
     }
 
     /* ================= TIPO + ESTADO ================= */
@@ -501,6 +501,112 @@ django
 
     function cfgTipo() {
         return (tipoSel && CFG[tipoSel.value]) || null;
+    }
+
+    /* ===== MATERIALES PERMITIDOS POR ODS (ej. ZCES → T81, T82) ===== */
+
+    var REGLAS = leerJSON("materiales-ods", {});
+    var codigoDe = {};   // id de producto -> código (T81...)
+
+    pend.forEach(function (p) {
+        codigoDe[String(p.id)] = String(p.codigo || "").toUpperCase();
+    });
+
+    Array.from(document.querySelectorAll("#sel-prod-serial option")).forEach(function (o) {
+        codigoDe[String(o.value)] = String(o.dataset.codigo || "").toUpperCase();
+    });
+
+    // Copia de todas las opciones del Tom Select, para poder restaurarlas
+    var opcionesCant = tsProd
+        ? Object.keys(tsProd.options).map(function (k) {
+            return {
+                value: tsProd.options[k].value,
+                text: tsProd.options[k].text
+            };
+        })
+        : [];
+
+    // Lista de códigos permitidos para el tipo elegido, o null si no hay restricción
+    function permitidosOds() {
+        var o = tipoSel && tipoSel.selectedOptions[0];
+        var ods = o ? String(o.dataset.ods || "").toUpperCase() : "";
+        var r = REGLAS && REGLAS[ods];
+
+        return Array.isArray(r)
+            ? r.map(function (c) { return String(c).toUpperCase(); })
+            : null;
+    }
+
+    function permiteProducto(pid) {
+        var p = permitidosOds();
+
+        return !p || p.indexOf(codigoDe[String(pid)] || "") !== -1;
+    }
+
+    function textoPermitidos() {
+        var p = permitidosOds();
+
+        return p ? p.join(", ") : "";
+    }
+
+    function filtrarMateriales() {
+
+        // a) Selector por cantidad (Tom Select)
+        if (tsProd) {
+            var actual = tsProd.getValue();
+
+            tsProd.clearOptions();
+
+            opcionesCant.forEach(function (o) {
+                if (!o.value || permiteProducto(o.value)) {
+                    tsProd.addOption(o);
+                }
+            });
+
+            if (actual && permiteProducto(actual)) {
+                tsProd.setValue(actual, true);
+            }
+
+            tsProd.refreshOptions(false);
+            pintarStock();
+        }
+
+        // b) Selector de material para seriales no registrados
+        var sp = $("sel-prod-serial");
+
+        if (sp) {
+            Array.from(sp.options).forEach(function (o) {
+                var ok = permiteProducto(o.value);
+
+                o.hidden = !ok;
+                o.disabled = !ok;
+            });
+
+            if (sp.selectedOptions[0] && sp.selectedOptions[0].disabled) {
+                sp.value = "";
+            }
+        }
+
+        // c) Quitar de la lista lo que ya no corresponde
+        var quitadas = 0;
+
+        for (var i = lineas.length - 1; i >= 0; i--) {
+            if (!permiteProducto(lineas[i].producto)) {
+                lineas.splice(i, 1);
+                quitadas++;
+            }
+        }
+
+        if (quitadas) {
+            render();
+
+            msg(
+                "Se quitaron " + quitadas +
+                " material(es) que no aplican a este tipo. " +
+                "Solo se permite: " + textoPermitidos() + ".",
+                "warn"
+            );
+        }
     }
 
     // Actividades que no requieren materiales
@@ -691,6 +797,7 @@ django
         ajustarEstados();
         filtrarAnomalias();
         filtrarActividades();
+        filtrarMateriales();
         limpiarSiNoInstala();
         evaluarEstado();
         ajustarOrden();
@@ -778,6 +885,10 @@ django
         var pid = tsProd.getValue();
 
         if (!pid) return msg("Seleccione un material.");
+
+        if (!permiteProducto(pid)) {
+            return msg("✗ Este tipo solo admite: " + textoPermitidos() + ".");
+        }
 
         var n = parseInt($("in-cantidad").value, 10);
 
@@ -915,6 +1026,13 @@ django
     }
 
     function agregarUnidad(pid, nombre, unidad) {
+
+        if (!permiteProducto(pid)) {
+            msg("✗ Este tipo solo admite: " + textoPermitidos() + ".", "err");
+            $("in-serial").select();
+            return false;
+        }
+
         var validacion = validarMaximoCategoria(pid);
 
         if (!validacion.valido) {
@@ -1005,6 +1123,7 @@ django
 
         sugLista = seriales.filter(function (s) {
             if (idUsado(s.id)) return false;
+            if (!permiteProducto(s.producto)) return false;
 
             return String(s.serial || "").toLowerCase().indexOf(txt) !== -1 ||
                    String(s.codigo || "").toLowerCase().indexOf(txt) !== -1;
@@ -1704,6 +1823,7 @@ django
     ajustarEstados();
     filtrarAnomalias();
     filtrarActividades();
+    filtrarMateriales();
     limpiarSiNoInstala();
     evaluarEstado();
     ajustarOrden();

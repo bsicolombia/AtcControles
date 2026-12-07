@@ -1,8 +1,20 @@
+from django.db import transaction
+import json
+from django.contrib import messages
+from django.shortcuts import get_object_or_404, redirect
+import logging
+from .. import services_sap
+from . import registrar
+from django.core.exceptions import ValidationError
+from django.http import HttpResponseRedirect
+from almacen import services as services_inventario
+from django.urls import reverse, reverse_lazy
 from almacen.views.mixins import FormPageMixin
+from almacen.models import Asignacion,Inconsistencia, Producto
 from usuarios.mixins import RolRequeridoMixin
-from django.views.generic import UpdateView
+from django.views.generic import UpdateView, View
 from usuarios.roles import COORDINADOR, ADMINISTRADOR
-from ..models import Operacion
+from ..models import Operacion, contexto_tipos, RegistroActividad
 from ..forms import OperacionEditarForm
 
 class OperacionUpdateView(
@@ -133,6 +145,13 @@ class OperacionUpdateView(
                     "materiales": len(payload),
                 },
             )
+
+            payload = normalizado
+            logging.getLogger(__name__).warning("PAYLOAD orden %s: %s", self.get_object().numero_orden, payload)
+            novedades = services_inventario.sincronizar_materiales_operacion(
+                    operacion=self.object, payload=payload, usuario=self.request.user,
+                )
+            logging.getLogger(__name__).warning("NOVEDADES creadas: %s", len(novedades or []))
             services_sap.reconciliar_ordenes_seguro(antes["numero_orden"], self.object.numero_orden)
 
             messages.success(
@@ -216,6 +235,21 @@ class OperacionUpdateView(
                     + asignacion.cantidad_pendiente
                 )
 
+        # Al editar: lo ya instalado en ESTA orden cuenta como disponible,
+        # si no, el JS lo marca como "sin asignación previa".
+        if self.object and self.object.pk:
+            ya_instalado = (
+                self.object.materiales
+                .filter(
+                    estado=Asignacion.Estado.INSTALADA,
+                    unidad_serializada__isnull=True,
+                )
+            )
+            for m in ya_instalado:
+                cantidades[m.producto_id] = (
+                    cantidades.get(m.producto_id, 0) + m.cantidad
+                )
+
         pend_cantidad = [
             {
                 "id": producto.pk,
@@ -231,6 +265,7 @@ class OperacionUpdateView(
                 "medida",
             )
         ]
+        
 
         return pend_cantidad, seriales
 

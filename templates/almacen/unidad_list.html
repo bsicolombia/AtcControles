@@ -515,6 +515,14 @@
     </div>
 
     <div class="acciones">
+        <a class="btn btn-secundario"
+           href="{% url 'almacen:unidades_excel' %}?{{ request.GET.urlencode }}">
+            Excel
+        </a>
+        <a class="btn btn-secundario"
+           href="{% url 'almacen:unidades_pdf' %}?{{ request.GET.urlencode }}">
+            PDF
+        </a>
         <a class="btn btn-primario"
            href="{% url 'almacen:ingreso_crear' %}">
             Registrar ingreso

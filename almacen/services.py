@@ -1,9 +1,9 @@
+from django.contrib.auth import get_user_model
+User = get_user_model()
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
-
 from operaciones.models import Operacion
-
 from .models import (
     Asignacion,
     Inconsistencia,
@@ -1426,6 +1426,8 @@ def sincronizar_materiales_operacion(*, operacion, payload, usuario):
         if not producto:
             raise ErrorInventario(f"No existe el producto con ID {pid}.")
 
+        validar_material_ods(operacion.tipo_operacion.codigo_ods, producto)
+
         if producto.es_serializado:
             cat = producto.categoria
             limite = _limite_por_orden(cat)
@@ -1465,6 +1467,7 @@ def sincronizar_materiales_operacion(*, operacion, payload, usuario):
                 )
             if cant > 0:
                 deseado_cant[pid] = deseado_cant.get(pid, 0) + cant
+
 
     # ========================================================
     # 2) ESTADO ACTUAL
@@ -2567,3 +2570,39 @@ def generar_orden_sin_ods(tipo):
         if resto.isdigit():
             ultimo = max(ultimo, int(resto))
     return f"{prefijo}{ultimo + 1:04d}"
+
+# ============================================================
+# MATERIALES PERMITIDOS SEGÚN EL CÓDIGO ODS
+# ============================================================
+
+MATERIALES_POR_ODS = {
+    "ZCES": {"T81", "T82"},
+}
+
+
+def materiales_permitidos_ods(codigo_ods):
+    """Set de códigos permitidos, o None si no hay restricción."""
+    return MATERIALES_POR_ODS.get((codigo_ods or "").strip().upper())
+
+
+def filtrar_materiales_por_ods(codigo_ods, queryset):
+    permitidos = materiales_permitidos_ods(codigo_ods)
+    if permitidos is None:
+        return queryset
+    return queryset.filter(codigo_producto__in=permitidos)
+
+
+def validar_material_ods(codigo_ods, producto):
+    """Lanza ErrorInventario si el material no corresponde a la ODS."""
+    permitidos = materiales_permitidos_ods(codigo_ods)
+    if permitidos is None:
+        return
+    codigo = (producto.codigo_producto or "").strip().upper()
+    if codigo not in permitidos:
+        raise ErrorInventario(
+            f"En operaciones {codigo_ods.strip().upper()} solo se pueden "
+            f"instalar los materiales: {', '.join(sorted(permitidos))}."
+        )
+
+def materiales_por_ods_json():
+    return {ods: sorted(c) for ods, c in MATERIALES_POR_ODS.items()}

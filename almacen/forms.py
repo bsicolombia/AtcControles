@@ -536,34 +536,27 @@ class AsignacionForm(EstiloMixin, forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-        # Ajusta "rol" y "TECNICO" a los nombres reales de tu modelo.
         qs = User.objects.filter(is_active=True)
 
         if any(f.name == "rol" for f in User._meta.get_fields()):
             qs = qs.filter(rol="TECNICO")
 
-        self.fields["tecnico"].queryset = qs.order_by(
-            "last_name", "first_name", "username"
-        )
+        self.fields["tecnico"].queryset = qs
 
-        self.fields["tecnico"].label_from_instance = (
-            lambda u: (
-                f"{(u.get_full_name() or u.username).upper()} · "
-                f"{u.username.upper()}"
-            )
+        self.fields["tecnico"].label_from_instance = lambda tecnico: (
+            f"{(tecnico.get_full_name() or tecnico.username).upper()} · "
+            f"{getattr(tecnico, 'cedula', 'Sin cédula')}"
         )
 
         self.fields["producto"].queryset = Producto.objects.filter(
             estado=True
         ).select_related("categoria")
 
-        def etiqueta_producto(producto):
-            # Código primero: "2000009 · Medidor Elster G10 ..."
-            return f"{producto.codigo_producto} · {producto.nombre_completo}"
-
-        self.fields["producto"].label_from_instance = etiqueta_producto
-
-        self.fields["producto"].label_from_instance = etiqueta_producto
+        self.fields["producto"].label_from_instance = (
+            lambda producto: (
+                f"{producto.codigo_producto} · {producto.nombre_completo}"
+            )
+        )
 
         self.fields["unidad"].queryset = (
             UnidadSerializada.objects
@@ -572,7 +565,6 @@ class AsignacionForm(EstiloMixin, forms.Form):
         )
 
         self.fields["unidad"].label_from_instance = lambda u: u.etiqueta
-
     def clean(self):
         data = super().clean()
 
@@ -610,19 +602,6 @@ class AsignacionForm(EstiloMixin, forms.Form):
                 )
 
         return data
-
-
-    
-
-
-
-
-
-
-
-
-
-
 
 # ---------------------------------------------------------
 # IVT
@@ -740,24 +719,36 @@ class MinimoForm(EstiloMixin, forms.ModelForm):
             )
         }
 
-    
-from django import forms
-from django.contrib.auth import get_user_model
-from django.utils import timezone
-
 class EntregaForm(forms.Form):
     tecnico = forms.ModelChoiceField(
-        queryset=get_user_model().objects.filter(rol="TECNICO").order_by("first_name", "last_name"),
+        queryset=User.objects.none(),
         label="Técnico",
+        empty_label="Seleccione un técnico",
     )
     fecha = forms.DateField(
         initial=timezone.localdate,
+        label="Fecha",
         widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
     )
     observaciones = forms.CharField(
-        required=False, label="Observaciones",
+        required=False,
+        label="Observaciones",
         widget=forms.TextInput(attrs={"placeholder": "Opcional"}),
     )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        self.fields["tecnico"].queryset = (
+            User.objects
+            .filter(rol="TECNICO", is_active=True)
+            .order_by("first_name", "last_name", "username")
+        )
+
+        # Formato: NOMBRE COMPLETO · CÉDULA
+        self.fields["tecnico"].label_from_instance = lambda t: (
+            f"{(t.get_full_name() or t.username).upper()} · "
+            f"{getattr(t, 'cedula', None) or 'Sin cédula'}"
+        )
 
 

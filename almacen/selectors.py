@@ -1,4 +1,33 @@
+﻿from .reportes.comunes import _nombre, _cedula 
+from openpyxl import Workbook
+from django.shortcuts import get_object_or_404
+from collections import OrderedDict
+from .etiquetas import ETIQUETAS_ERRORES
+from urllib.parse import urlencode
+from django.contrib.auth import get_user_model
+from django.db.models import (
+    Q,
+    F,
+    Sum,
+    Count,
+    Max,
+    Min,
+    Case,
+    When,
+    Value,
+    IntegerField,
+)
+from django.db.models.functions import Coalesce
+from django.urls import reverse
+from xml.sax.saxutils import escape
+from operaciones.models import Producto, RegistroSAP, Mb51
+from almacen.models import Asignacion, RemisionIngreso, IVT, MovimientoInventario, EntregaMaterial, Inconsistencia, UnidadSerializada
+from types import SimpleNamespace
+from django.shortcuts import get_object_or_404
+from .models import EntregaMaterial
+from .reportes.comunes import _nombre, _cedula
 
+User = get_user_model()
 
 
 
@@ -965,6 +994,9 @@ def _datos_reporte_tecnico(request):
 from xml.sax.saxutils import escape
 def _inventarios_para_exportar(request):
     """Mismos filtros de InventarioListView. Devuelve (inventarios, remisiones)."""
+
+    from .views.inventario import InventarioListView
+
     vista = InventarioListView()
     vista.setup(request)
     inventarios = list(vista.get_queryset())
@@ -985,3 +1017,30 @@ def _inventarios_para_exportar(request):
     remisiones = _anotar_remision(inventarios, request.GET.get("q", ""))
     return inventarios, remisiones
 
+def agrupar_items(entrega):
+    """Agrupa cantidades y seriales por código de material."""
+    datos = {}
+
+    for it in entrega.items.all():
+        cod = str(it.codigo_material or "").strip().upper()
+
+        if not cod:
+            continue
+
+        reg = datos.setdefault(
+            cod,
+            {"cantidad": 0, "seriales": []}
+        )
+
+        reg["cantidad"] += it.cantidad
+
+        serial = (
+            it.rango_ivt
+            if it.es_ivt
+            else (it.serial or "").strip()
+        )
+
+        if serial:
+            reg["seriales"].append(str(serial))
+
+    return datos

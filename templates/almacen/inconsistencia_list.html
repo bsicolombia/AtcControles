@@ -401,6 +401,16 @@
                         {% if i.estado == 'PENDIENTE' %}
                             <span class="etq etq-pend">Pendiente</span>
                             
+                            {% if puede_resolver %}
+                            <form class="resolver-form" method="post"
+                                action="{% url 'almacen:inconsistencia_resolver' i.pk %}"
+                                style="margin-top:8px">
+                                {% csrf_token %}
+                                <input type="text" name="nota" placeholder="Nota de resolución" required>
+                                <button type="submit">Resolver</button>
+                            </form>
+                            {% endif %}
+
                         {% else %}
                             <span class="etq etq-ok">Resuelta</span>
                             <div class="resuelta-info">

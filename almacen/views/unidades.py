@@ -1,3 +1,6 @@
+from io import BytesIO
+from django.http import HttpResponse
+from django.utils import timezone
 from django.db.models import Prefetch
 from django.shortcuts import redirect
 from operaciones.actividad import registrar
@@ -390,3 +393,179 @@ class ValidarSerialJson(RolRequeridoMixin, View):
             "serial": u.numero_serie or u.codigo,
             "mensaje": "Serial correcto y disponible.",
         })
+
+# ============================================================
+# EXPORTAR UNIDADES · EXCEL Y PDF
+# ============================================================
+ENCABEZADOS_UNIDADES = [
+    "Remisión", "Fecha ingreso", "Código material", "Material",
+    "Código unidad", "Serial", "Marca", "Medida",
+    "Ubicación / Responsable", "Estado", "CICB", "SAP",
+    "Último cambio", "Orden", "Cuenta contrato",
+]
+
+
+class _UnidadExportBase(UnidadListView):
+    """Reutiliza los filtros de la lista, pero sin paginar ni renderizar."""
+
+    def _responsable(self, u):
+        a = u.asignacion_relevante
+        tecnico = a.tecnico if a and a.tecnico_id else None
+        nombre = (
+            (tecnico.get_full_name() or tecnico.username).upper()
+            if tecnico else ""
+        )
+        E = UnidadSerializada.Estado
+
+        if u.estado == E.DISPONIBLE:
+            return "Almacén"
+        if u.estado == E.ASIGNADO:
+            return nombre or "Sin técnico registrado"
+        if u.estado == E.INSTALADO:
+            return f"{nombre} (técnico de la instalación)" if nombre else "Instalado - técnico no registrado"
+        if u.estado == E.DAÑADO:
+            return "Almacén"
+        if u.estado == E.BAJA:
+            return "Devuelto / Fuera de servicio"
+        return "—"
+
+    def filas(self):
+        unidades = list(self.get_queryset())
+
+        for u in unidades:
+            u.asignacion_relevante = _asignacion_relevante(u)
+
+        sap_ok = _unidades_con_sap(unidades)
+        instalado = UnidadSerializada.Estado.INSTALADO
+        filas = []
+
+        for u in unidades:
+            a = u.asignacion_relevante
+            op = a.operacion if (a and u.estado == instalado) else None
+
+            filas.append([
+                u.remision.numero_remision if u.remision else "—",
+                u.fecha_ingreso.strftime("%d/%m/%Y") if u.fecha_ingreso else "—",
+                u.producto.codigo_producto or "—",
+                (u.producto.nombre or "").upper(),
+                u.codigo,
+                u.numero_serie or "—",
+                u.marca or "—",
+                u.medida or "—",
+                self._responsable(u),
+                u.get_estado_display(),
+                1 if u.estado == instalado else 0,
+                1 if u.pk in sap_ok else 0,
+                (
+                    timezone.localtime(u.fecha_cambio_estado).strftime("%d/%m/%Y %H:%M")
+                    if u.fecha_cambio_estado else "—"
+                ),
+                op.numero_orden if op else "—",
+                op.numero_cuenta_contrato if op else "—",
+            ])
+        return filas
+
+    def nombre_archivo(self, ext):
+        return f"unidades_{timezone.localdate():%Y%m%d}.{ext}"
+
+
+class UnidadExcelView(_UnidadExportBase):
+    def get(self, request, *args, **kwargs):
+        from openpyxl import Workbook
+        from openpyxl.styles import Alignment, Font, PatternFill
+        from openpyxl.utils import get_column_letter
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Unidades"
+        ws.append(ENCABEZADOS_UNIDADES)
+
+        relleno = PatternFill("solid", fgColor="1F3A5F")
+        for celda in ws[1]:
+            celda.font = Font(bold=True, color="FFFFFF")
+            celda.fill = relleno
+            celda.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+        filas = self.filas()
+        for fila in filas:
+            ws.append(fila)
+
+        # Seriales y códigos como texto: Excel no debe pasarlos a notación científica
+        for row in ws.iter_rows(min_row=2):
+            for idx in (5, 6):   # Código unidad, Serial
+                row[idx - 1].number_format = "@"
+                row[idx - 1].value = str(row[idx - 1].value)
+
+        for i, titulo in enumerate(ENCABEZADOS_UNIDADES, 1):
+            ancho = max(
+                len(titulo),
+                *(len(str(f[i - 1])) for f in filas[:300]),
+            ) if filas else len(titulo)
+            ws.column_dimensions[get_column_letter(i)].width = min(ancho + 3, 45)
+
+        ws.freeze_panes = "A2"
+        ws.auto_filter.ref = ws.dimensions
+
+        buf = BytesIO()
+        wb.save(buf)
+        resp = HttpResponse(
+            buf.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        resp["Content-Disposition"] = f'attachment; filename="{self.nombre_archivo("xlsx")}"'
+        return resp
+
+
+class UnidadPdfView(_UnidadExportBase):
+    def get(self, request, *args, **kwargs):
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4, landscape
+        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+        from reportlab.lib.units import mm
+        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+        filas = self.filas()
+        buf = BytesIO()
+        doc = SimpleDocTemplate(
+            buf, pagesize=landscape(A4),
+            leftMargin=8 * mm, rightMargin=8 * mm,
+            topMargin=10 * mm, bottomMargin=10 * mm,
+            title="Unidades con código",
+        )
+
+        estilos = getSampleStyleSheet()
+        celda = ParagraphStyle("celda", parent=estilos["Normal"], fontSize=6, leading=7)
+        cab = ParagraphStyle("cab", parent=celda, textColor=colors.white, fontName="Helvetica-Bold")
+
+        datos = [[Paragraph(h, cab) for h in ENCABEZADOS_UNIDADES]]
+        for f in filas:
+            datos.append([Paragraph(str(v), celda) for v in f])
+
+        total_ancho = landscape(A4)[0] - 16 * mm
+        pesos = [9, 8, 7, 14, 8, 11, 6, 6, 14, 8, 4, 4, 9, 8, 9]
+        anchos = [total_ancho * p / sum(pesos) for p in pesos]
+
+        tabla = Table(datos, colWidths=anchos, repeatRows=1)
+        tabla.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1F3A5F")),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#B8C2CC")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F5F8F6")]),
+            ("LEFTPADDING", (0, 0), (-1, -1), 2),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+        ]))
+
+        doc.build([
+            Paragraph("Unidades con código", estilos["Title"]),
+            Paragraph(
+                f"Generado el {timezone.localtime():%d/%m/%Y %H:%M} · "
+                f"{len(filas)} unidad(es)",
+                estilos["Normal"],
+            ),
+            Spacer(1, 4 * mm),
+            tabla,
+        ])
+
+        resp = HttpResponse(buf.getvalue(), content_type="application/pdf")
+        resp["Content-Disposition"] = f'attachment; filename="{self.nombre_archivo("pdf")}"'
+        return resp

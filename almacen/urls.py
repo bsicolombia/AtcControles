@@ -83,4 +83,7 @@ urlpatterns = [
     path("mb52/", op_views.MB52View.as_view(), name="mb52"),
     path("mb52/historial/", op_views.HistorialMB52View.as_view(), name="mb52_historial"),
     path("mb52/<int:pk>/", op_views.MB52DetalleView.as_view(), name="mb52_detalle"),
+
+    path("unidades/excel/", views.UnidadExcelView.as_view(), name="unidades_excel"),
+    path("unidades/pdf/", views.UnidadPdfView.as_view(), name="unidades_pdf"),
 ]

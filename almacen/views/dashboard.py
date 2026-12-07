@@ -1,3 +1,4 @@
+from django.db.models import F
 from usuarios.mixins import RolRequeridoMixin
 from django.views.generic import TemplateView
 from ..models import Inventario, Asignacion, MovimientoInventario, Inconsistencia

@@ -193,6 +193,35 @@
 }
 
 /* =========================================================
+   FILTROS DE MATERIALES: TODOS / VANTI / BSI
+========================================================= */
+
+.contador-card.enlace-grupo {
+    color: inherit;
+    text-decoration: none;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+}
+
+.contador-card.enlace-grupo:hover {
+    border-color: #2563eb;
+    background: #f8fbff;
+}
+
+.contador-card.enlace-grupo.activo {
+    border-color: #2563eb;
+    background: #eff6ff;
+}
+
+.contador-card.enlace-grupo.activo span {
+    color: #1d4ed8;
+}
+
+.contador-card.enlace-grupo.activo strong {
+    color: #1d4ed8;
+}
+
+/* =========================================================
    TARJETAS
 ========================================================= */
 
@@ -897,23 +926,33 @@ main,
 
 
     {% if not tecnico_sel %}
-        <label class="filtro-check">
-            <input
-                class="check"
-                type="checkbox"
-                name="bajo"
-                value="1"
-                {% if request.GET.bajo == "1" %}checked{% endif %}
-            >
-            Solo stock bajo
-        </label>
+        <select
+            class="input"
+            name="grupo"
+            onchange="this.form.submit()"
+        >
+            <option value="todos"
+                {% if grupo_sel == "todos" %}selected{% endif %}>
+                Todos los materiales
+            </option>
+
+            <option value="vanti"
+                {% if grupo_sel == "vanti" %}selected{% endif %}>
+                Materiales VANTI
+            </option>
+
+            <option value="bsi"
+                {% if grupo_sel == "bsi" %}selected{% endif %}>
+                Materiales BSI
+            </option>
+        </select>
     {% endif %}
 
     <button class="btn btn-secundario" type="submit">
         Buscar
     </button>
 
-    {% if request.GET.q or tecnico_sel or request.GET.bajo or comparacion_sel %}
+    {% if request.GET.q or tecnico_sel or request.GET.bajo or comparacion_sel or grupo_sel != "todos" %}
         <a
             class="btn btn-secundario"
             href="{% url 'dashboard' %}"
@@ -1018,15 +1057,32 @@ main,
             </div>
         {% endif %}
 
-        <div class="contador-card">
-            <span>Materiales encontrados</span>
-            <strong>{{ total_productos }}</strong>
-        </div>
+        <!-- TODOS LOS MATERIALES -->
+        <a
+            class="contador-card enlace-grupo {% if grupo_sel == 'todos' %}activo{% endif %}"
+            href="?{{ request.GET.urlencode }}&grupo=todos"
+        >
+            <span>Todos los materiales</span>
+            <strong>{{ total_productos_todos }}</strong>
+        </a>
 
-        <div class="contador-card">
-            <span>Materiales encontrados VANTI</span>
+        <!-- MATERIALES VANTI -->
+        <a
+            class="contador-card enlace-grupo {% if grupo_sel == 'vanti' %}activo{% endif %}"
+            href="?{{ request.GET.urlencode }}&grupo=vanti"
+        >
+            <span>Materiales VANTI</span>
             <strong>{{ total_productos_vanti }}</strong>
-        </div>
+        </a>
+
+        <!-- MATERIALES BSI -->
+        <a
+            class="contador-card enlace-grupo {% if grupo_sel == 'bsi' %}activo{% endif %}"
+            href="?{{ request.GET.urlencode }}&grupo=bsi"
+        >
+            <span>Materiales BSI</span>
+            <strong>{{ total_productos_bsi }}</strong>
+        </a>
 
         <div class="contador-card">
             <span>Total recibido</span>

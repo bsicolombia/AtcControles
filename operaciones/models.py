@@ -11,7 +11,7 @@ from django.utils import timezone
 # =====================================================================
 SIN_ANOMALIA = "0000"
 EXTENSIONES_SOPORTE = ["pdf", "jpg", "jpeg", "png"]
-LIMITE_SOPORTE_MB = 5
+LIMITE_SOPORTE_MB = 30
 
 
 # =====================================================================

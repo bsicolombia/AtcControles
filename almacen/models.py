@@ -444,6 +444,18 @@ class Asignacion(models.Model):
         blank=True,
         null=True
     )
+    unidad_serializada_activa_id = models.GeneratedField(
+        expression=models.Case(
+            models.When(
+                estado__in=["ASIGNADA", "INSTALADA"],
+                then=models.F("unidad_serializada_id"),
+            ),
+            default=models.Value(None),
+            output_field=models.BigIntegerField(),
+        ),
+        output_field=models.BigIntegerField(),
+        db_persist=False,
+    )
 
     cantidad = models.PositiveIntegerField(
         default=1
@@ -487,13 +499,8 @@ class Asignacion(models.Model):
         verbose_name_plural = "Asignaciones"
         ordering = ["-fecha_asignacion", "-id"]
         constraints = [
-            # Una unidad serializada solo puede tener UNA asignación activa
             models.UniqueConstraint(
-                fields=["unidad_serializada"],
-                condition=Q(
-                    unidad_serializada__isnull=False,
-                    estado__in=["ASIGNADA", "INSTALADA"],
-                ),
+                fields=["unidad_serializada_activa_id"],
                 name="uniq_asignacion_activa_por_unidad",
             ),
         ]
@@ -868,6 +875,18 @@ class IVT(models.Model):
                                 on_delete=models.PROTECT, related_name="ivts")
     operacion = models.ForeignKey("operaciones.Operacion", null=True, blank=True,
                                   on_delete=models.SET_NULL, related_name="ivts")
+    operacion_instalada_id = models.GeneratedField(
+        expression=models.Case(
+            models.When(
+                estado="INSTALADO",
+                then=models.F("operacion_id"),
+            ),
+            default=models.Value(None),
+            output_field=models.BigIntegerField(),
+        ),
+        output_field=models.BigIntegerField(),
+        db_persist=False,
+    )
     fecha_asignacion = models.DateField(null=True, blank=True)
     fecha_instalacion = models.DateField(null=True, blank=True)
     # Instalado, pero el técnico perdió el papel físico
@@ -880,10 +899,8 @@ class IVT(models.Model):
         verbose_name_plural = "IVT"
         indexes = [models.Index(fields=["estado", "tecnico"])]
         constraints = [
-            # Una orden = un IVT instalado
             models.UniqueConstraint(
-                fields=["operacion"],
-                condition=Q(estado="INSTALADO", operacion__isnull=False),
+                fields=["operacion_instalada_id"],
                 name="uniq_ivt_instalado_por_operacion",
             ),
         ]

@@ -6,7 +6,9 @@ from django.contrib import messages
 from operaciones.models import RegistroActividad
 from usuarios.mixins import RolRequeridoMixin
 from django.views.generic import TemplateView, View
-from usuarios.roles import ROLES_ALMACEN
+from usuarios.roles import ROLES_ALMACEN, ADMINISTRADOR, COORDINADOR
+
+ROLES_RESOLVER = (ADMINISTRADOR, COORDINADOR)
 from ..models import Inconsistencia, Producto
 from ..selectors import tecnicos_queryset
 from operaciones.actividad import registrar
@@ -46,6 +48,7 @@ class InconsistenciaListView(RolRequeridoMixin, TemplateView):
             Inconsistencia.objects.filter(estado=Inconsistencia.Estado.PENDIENTE)
             .values_list("tipo").annotate(n=Count("id"))
         )
+        u = self.request.user
         ctx.update(
             items=qs[:500],
             resumen=[(v, l, conteo.get(v, 0)) for v, l in Inconsistencia.Tipo.choices],
@@ -53,15 +56,17 @@ class InconsistenciaListView(RolRequeridoMixin, TemplateView):
             tipos=Inconsistencia.Tipo.choices,
             estados=Inconsistencia.Estado.choices,
             tipo_sel=tipo, estado_sel=estado, tecnico_sel=tecnico, q=q,
-            producto_sel=producto,                         # NUEVO
-            productos_lista=Producto.objects.filter(estado=True).order_by("nombre", "medida"),  # NUEVO
+            producto_sel=producto,
+            productos_lista=Producto.objects.filter(estado=True).order_by("nombre", "medida"),
             tecnicos_lista=tecnicos_queryset(),
+            puede_resolver=(
+                u.is_superuser or getattr(u, "rol", None) in ROLES_RESOLVER
+            ),
         )
         return ctx
 
-
 class InconsistenciaResolverView(RolRequeridoMixin, View):
-    roles_permitidos = ROLES_ALMACEN
+    roles_permitidos = ROLES_RESOLVER
 
     def post(self, request, pk):
         i = get_object_or_404(Inconsistencia, pk=pk)

@@ -220,9 +220,25 @@
 .etq-ok  { background: #dcfce7; color: #166534; }
 .etq-no  { background: #fee2e2; color: #991b1b; }
 .etq-inc { background: #fef3c7; color: #92400e; }
-.etq-ejecutada, .etq-efectiva { background: #dcfce7 !important; color: #166534 !important; border: 1px solid #bbf7d0; }
-.etq-no-ejecutada, .etq-anulada, .etq-cancelada { background: #fee2e2 !important; color: #991b1b !important; border: 1px solid #fecaca; }
-.etq-pendiente, .etq-creada, .etq-asignada { background: #fef3c7 !important; color: #92400e !important; border: 1px solid #fde68a; }
+/* Todos los estados verdes, excepto NO_EJECUTADA */
+.etq-ejecutada,
+.etq-efectiva,
+.etq-anulada,
+.etq-cancelada,
+.etq-pendiente,
+.etq-creada,
+.etq-asignada {
+    background: #dcfce7 !important;
+    color: #166534 !important;
+    border: 1px solid #bbf7d0;
+}
+
+/* Únicamente no ejecutadas en rojo */
+.etq-no-ejecutada {
+    background: #fee2e2 !important;
+    color: #991b1b !important;
+    border: 1px solid #fecaca;
+}
 .sin-datos { padding: 22px 12px !important; text-align: center; color: var(--texto-3); }
 
 /* =========================================================
@@ -872,6 +888,9 @@ a.cel:hover { filter: brightness(.93); box-shadow: 0 0 0 1px currentColor; }
                                     {% elif o.estado == 'NO_EJECUTADA' %}etq-no-ejecutada
                                     {% elif o.estado == 'ANULADA' %}etq-anulada
                                     {% elif o.estado == 'CANCELADA' %}etq-cancelada
+                                    {% elif o.estado == 'EJECUTADA_SUSPENDIDA' %}etq-ejecutada
+                                    {% elif o.estado == 'EJECUTADA_SIN_FUGAS' %}etq-ejecutada
+                                    {% elif o.estado == 'EJECUTADA_CON_FUGA' %}etq-ejecutada
                                     {% elif o.estado == 'PENDIENTE' or o.estado == 'CREADA' or o.estado == 'ASIGNADA' %}etq-pendiente
                                     {% else %}etq-no-ejecutada{% endif %}">
                                     {{ o.get_estado_display }}

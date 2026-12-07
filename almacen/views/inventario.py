@@ -1,4 +1,3 @@
-
 from django.contrib import messages
 from django.urls import reverse_lazy, reverse
 from django.views.generic import ListView, UpdateView
@@ -26,6 +25,14 @@ class InventarioListView(RolRequeridoMixin, BuscarMixin, ListView,):
     model = Inventario
     template_name = "almacen/inventario_list.html"
     context_object_name = "inventarios"
+    CODIGOS_EXCLUIDOS_VANTI = {
+        "N01", "N02", "N03", "N04", "N05",
+        "N06", "N07", "N08", "N09", "N10",
+        "N11", "N12", "N13", "N14", "N15",
+        "N16", "U01", "U02", "UHH1",
+        "C1", "C2", "CC1", "CC2",
+        "B1", "AC", "FA", "FM",
+    }
 
     campos_busqueda = (
         "producto__nombre",
@@ -47,9 +54,7 @@ class InventarioListView(RolRequeridoMixin, BuscarMixin, ListView,):
 
         return super().dispatch(request, *args, **kwargs)
 
-    
-    def get_queryset(self):
-        # Obtener el inventario sin aplicar primero el filtro de BuscarMixin
+    def _get_queryset_base(self):
         qs = (
             ListView.get_queryset(self)
             .select_related("producto", "producto__categoria")
@@ -71,17 +76,13 @@ class InventarioListView(RolRequeridoMixin, BuscarMixin, ListView,):
                     | Q(producto__categoria__nombre__icontains=q)
                 )
 
-        bajo = self.request.GET.get("bajo") == "1"
-
-        if bajo:
+        if self.request.GET.get("bajo") == "1":
             qs = qs.filter(
                 cantidad_minima__gt=0,
                 cantidad_actual__lte=F("cantidad_minima"),
             )
 
-        comparacion = self.request.GET.get(
-            "comparacion", ""
-        ).strip()
+        comparacion = self.request.GET.get("comparacion", "").strip()
 
         if comparacion in ("coinciden", "diferentes"):
             five = _five_total_por_producto()
@@ -90,30 +91,52 @@ class InventarioListView(RolRequeridoMixin, BuscarMixin, ListView,):
             inventarios = list(qs)
 
             if comparacion == "coinciden":
-                inventarios = [
+                return [
                     inv for inv in inventarios
                     if five.get(inv.producto_id, 0)
                     == sap.get(inv.producto_id, 0)
                 ]
-            else:
-                inventarios = [
-                    inv for inv in inventarios
-                    if five.get(inv.producto_id, 0)
-                    != sap.get(inv.producto_id, 0)
-                ]
 
-            return inventarios
+            return [
+                inv for inv in inventarios
+                if five.get(inv.producto_id, 0)
+                != sap.get(inv.producto_id, 0)
+            ]
 
         return qs
 
+    
+    def get_queryset(self):
+        qs = self._get_queryset_base()
+
+        grupo = self.request.GET.get("grupo", "todos").strip().lower()
+
+        if grupo == "vanti":
+            return [
+                inv for inv in qs
+                if (inv.producto.codigo_producto or "").strip().upper()
+                not in self.CODIGOS_EXCLUIDOS_VANTI
+            ]
+
+        if grupo == "bsi":
+            return [
+                inv for inv in qs
+                if (inv.producto.codigo_producto or "").strip().upper()
+                in self.CODIGOS_EXCLUIDOS_VANTI
+            ]
+
+        return qs
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-
         request = self.request
 
         ctx["comparacion_sel"] = request.GET.get(
             "comparacion", ""
         ).strip()
+
+        ctx["grupo_sel"] = (
+            request.GET.get("grupo", "todos").strip().lower() or "todos"
+        )
 
         tecnico_sel = request.GET.get("tecnico", "").strip()
 
@@ -121,23 +144,46 @@ class InventarioListView(RolRequeridoMixin, BuscarMixin, ListView,):
         ctx["tecnico_sel"] = tecnico_sel
 
         if tecnico_sel.isdigit():
-
-            ctx.update(
-                _obtener_contexto_asignaciones(request)
-            )
+            ctx.update(_obtener_contexto_asignaciones(request))
 
         else:
-
             five = _five_total_por_producto()
             sap = _sap_total_por_producto()
             asignado = _asignado_total_por_producto()
 
-            # Obtener los inventarios que ya vienen filtrados
+            # Inventarios que se muestran según el grupo seleccionado
             inventarios = list(ctx["inventarios"])
 
-            # Agregar datos de comparación a cada inventario
-            for inventario in inventarios:
+            # Inventarios base: búsqueda, stock bajo y comparación,
+            # pero sin aplicar el filtro de grupo.
+            inventarios_base = list(self._get_queryset_base())
 
+            # Separar VANTI y BSI
+            inventarios_vanti = [
+                inv for inv in inventarios_base
+                if (inv.producto.codigo_producto or "").strip().upper()
+                not in self.CODIGOS_EXCLUIDOS_VANTI
+            ]
+
+            inventarios_bsi = [
+                inv for inv in inventarios_base
+                if (inv.producto.codigo_producto or "").strip().upper()
+                in self.CODIGOS_EXCLUIDOS_VANTI
+            ]
+
+            # Contadores de los tres grupos
+            ctx["total_productos_todos"] = len(inventarios_base)
+            ctx["total_productos_vanti"] = len(inventarios_vanti)
+            ctx["total_productos_bsi"] = len(inventarios_bsi)
+
+            ctx["total_disponible_vanti"] = sum(
+                (inv.cantidad_actual or 0)
+                + (inv.en_poder_tecnicos or 0)
+                for inv in inventarios_vanti
+            )
+
+            # Agregar datos de comparación y asignación
+            for inventario in inventarios:
                 producto_id = inventario.producto_id
 
                 inventario.five = five.get(producto_id, 0)
@@ -147,46 +193,28 @@ class InventarioListView(RolRequeridoMixin, BuscarMixin, ListView,):
                     producto_id, 0
                 )
 
-                # NUEVO: Disponible CICB + En poder de técnicos
                 inventario.disponible_vanti = (
                     (inventario.cantidad_actual or 0)
                     + (inventario.en_poder_tecnicos or 0)
                 )
 
-            CODIGOS_EXCLUIDOS_VANTI = {
-                "N01", "N02", "N03", "N04", "N05",
-                "N06", "N07", "N08", "N09", "N10",
-                "N11", "N12", "N13", "N14", "N15",
-                "N16", "U01", "U02", "UHH1",
-                "C1", "C2", "CC1", "CC2",
-                "B1", "AC", "FA", "FM",
-            }
-
-            inventarios_vanti = [
-                inv for inv in inventarios
-                if (
-                    inv.producto.codigo_producto or ""
-                ).strip().upper() not in CODIGOS_EXCLUIDOS_VANTI
-            ]
-
-            remisiones = _anotar_remision(inventarios, request.GET.get("q", ""))
-            ctx["remisiones_busqueda"] = remisiones
-            ctx["total_recibido_remision"] = sum(
-                inv.rem_recibido for inv in inventarios
+            # Contadores generales: corresponden al grupo seleccionado
+            ctx["total_recibido"] = sum(
+                inv.total or 0 for inv in inventarios
             )
 
-            # ---------- TODOS LOS MATERIALES (como antes) ----------
-            ctx["total_productos"] = len(inventarios)
-            ctx["total_recibido"] = sum(inv.total or 0 for inv in inventarios)
-            ctx["total_existencias"] = sum(inv.cantidad_actual or 0 for inv in inventarios)
-            ctx["total_danado"] = sum(inv.cantidad_danada or 0 for inv in inventarios)
-            ctx["total_asignado"] = sum(inv.asignado_estado or 0 for inv in inventarios)
-
-            # ---------- SOLO VANTI (excluye los códigos de la lista) ----------
-            ctx["total_productos_vanti"] = len(inventarios_vanti)
-            ctx["total_disponible_vanti"] = sum(
-                inv.disponible_vanti for inv in inventarios_vanti
+            ctx["total_existencias"] = sum(
+                inv.cantidad_actual or 0 for inv in inventarios
             )
+
+            ctx["total_danado"] = sum(
+                inv.cantidad_danada or 0 for inv in inventarios
+            )
+
+            ctx["total_asignado"] = sum(
+                inv.asignado_estado or 0 for inv in inventarios
+            )
+
         return ctx
 
 

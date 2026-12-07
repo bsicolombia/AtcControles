@@ -1,8 +1,114 @@
-
+from ..selectors import agrupar_items
 from types import SimpleNamespace
 from django.shortcuts import get_object_or_404
 from ..models import EntregaMaterial
 from ..reportes.comunes import _nombre, _cedula 
+
+BLOQUE_IZQUIERDO = [
+        ("MEDIDORES", [
+            ("2000005", "Medidor G4,0 Diafragma Izq 6m³/h Digital"),
+            ("2000007", "Medidor G6,0 Diafragma Izq 10m³/hDigital"),
+            ("2000009", "Medidor G10 Diafragma Izq 16m³/h"),
+            ("2000013", "Medidor G40 Diafragma Izq 60m³/h Digital"),
+            ("2000063", "Medidor G25 Diafragma Izq 40m³/h Digital"),
+            ("2000064", "Medidor G2,5 Diafragma Izq 4m³/h Torn"),
+            ("2000905", "Medidor G1,6 Diafragma Der 2,5m³/h Torn"),
+            ("2000906", "Medidor G1,6 Diafragma Izq 2,5m³/h Torn"),
+            ("2000925", "Medidor G4 Diaf. Izq 6m³/h Digital 152mm"),
+            ("2000926", "Medidor G10 Diaf.Izq16m³/h Digital 209mm"),
+            ("2000927", "Medidor G16 Diaf.Izq25m³/h Digital 209mm"),
+            ("2001006", "Medidor G10 Diaf.Izq16m³/h Digital Slim"),
+        ]),
+        ("REGULADORES", [
+            ("2600017", "Reg unica etapa cortexbaja 6m3/h"),
+            ("2600951", "Reg primera etapa C1 0 - 10 m3/h TapaSeg"),
+            ("2600952", "Reg primera etapa C1 0 - 40 m3/h TapaSeg"),
+            ("2600953", "Reg primera etapa C1 11 - 25m3/h TapaSeg"),
+            ("2600954", "Reg primera etapa C2 26 - 40m3/h TapaSeg"),
+            ("2600955", "Reg primera etapa C3>81m3/h RP50 TapaSeg"),
+            ("2600956", "Reg segunda etapa C1 0 - 10 m3/h TapaSeg"),
+            ("2600957", "Reg segunda etapa C1 11 - 20m3/h TapaSeg"),
+            ("2600958", "Reg segunda etapa C2 > 31 m3/h TapaSeg"),
+            ("2600959", 'Reg unica etapa 0 - 4m3/h ½" h-h TapaSeg'),
+            ("2600960", 'Reg unica etapa 0 - 4m3/h ½" h-m26 TapaS'),
+            ("2600961", "Reg unica etapa C1 5 - 10 m3/h TapaSeg"),
+            ("2600962", "Reg unica etapa C2 11 - 25 m3/h TapaSeg"),
+            ("2600963", "Reg unica etapa C3 26 - 40 m3/h TapaSeg"),
+            ("2600964", "Reg unica etapa cortexbaja 6m3/h TapaSeg"),
+        ]),
+        ("VALVULAS", [
+            ("3000072", 'Valv bola BR ½"hNPTx½"hNPT maneral corto'),
+            ("3000074", 'Valv bola BR ½"mNPTx½"hNPT tuerca m26'),
+            ("3000075", 'Valv bola BR ½"mNPTx½"hNPT tuerca m32'),
+            ("3000076", 'Valv bola BR ¾"hNPTx¾"hNPT'),
+            ("3000078", 'Valv bola BR 1/8"mNPT toma de presion'),
+        ]),
+        ("CONECTORES", [
+            ("3000009", "Conector medidor G1,6 - G2,5"),
+            ("3000010", "Conector medidor G1,6 toma de presion"),
+            ("3000012", "Conector medidor G4,0 toma de presion"),
+            ("3000013", 'Conector medidor rosca 1¼"'),
+            ("3000014", 'Conector medidor rosca 1½"'),
+            ("3001513", 'Conector medidor G25 G2 ½"'),
+            ("3001517", 'Conector medidor G25 G2 ½" toma presion'),
+        ]),
+        ("ADAPTADORES", [
+            ("3000003", 'Adaptador BR ¾" mNPT x m26'),
+            ("3000004", 'Adaptador BR elevador ½"m26 x ½"mNPT'),
+        ]),
+        ("T8", [
+            ("T81", "Dispositivo T8 1/2"),
+            ("T82", "Dispositivo T8 3/4"),
+        ]),
+        ("EMPAQUES", [
+            ("EM01", "Empaque 3/4"),
+            ("EM02", "Empaque residencial"),
+            ("EM03", "Empaque universal"),
+        ]),
+    ]
+
+BLOQUE_DERECHO = [
+        ("NIPLES", [
+            ("N01", 'Niple galv ½"x01"'),
+            ("N02", 'Niple galv ½"x01½"'),
+            ("N03", 'Niple galv ½"x02"'),
+            ("N04", 'Niple galv ½"x03"'),
+            ("N05", 'Niple galv ½"x04"'),
+            ("N06", 'Niple galv ½"x05"'),
+            ("N07", 'Niple galv ½"x06"'),
+            ("N08", 'Niple galv ½"x07"'),
+            ("N09", 'Niple galv ¾"x01"'),
+            ("N10", 'Niple galv ¾"x01½"'),
+            ("N11", 'Niple galv ¾"x02"'),
+            ("N12", 'Niple galv ¾"x03"'),
+            ("N13", 'Niple galv ¾"x04"'),
+            ("N14", 'Niple galv ¾"x05"'),
+            ("N15", 'Niple galv ¾"x06"'),
+            ("N16", 'Niple galv ¾"x07"'),
+        ]),
+        ("UNIONES", [
+            ("U01", 'Union galv ½" roscable'),
+            ("U02", 'Union galv ¾" roscable'),
+            ("UHH1", 'Universal ½ plana h-h'),
+        ]),
+        ("CODOS", [
+            ("C1", "Codo ½"),
+            ("C2", "Codo ¾"),
+            ("CC1", "Codo calle ½"),
+            ("CC2", "Codo calle ¾"),
+        ]),
+        ("B", [
+            ("B1", 'Bushing galv ¾" mnpt x ½" hnpt'),
+        ]),
+        ("AC", [
+            ("AC", "Anticorrosivo"),
+        ]),
+        ("PEGANTE", [
+            ("FA", "Fuerza alta"),
+            ("FM", "Fuerza media"),
+        ]),
+    ]
+
 
 def construir_pdf(e):
     """Recibe la entrega (o el formato vacio) y devuelve los bytes del PDF.
@@ -35,8 +141,8 @@ def construir_pdf(e):
     )
     etiqueta_fecha = "FECHA DEVOLUCION" if es_devolucion else "FECHA ASIGNACION"
 
-    nombre_tecnico = escape(str(nombre(e.tecnico) or ""))
-    cedula_tecnico = escape(str(cedula(e.tecnico) or ""))
+    nombre_tecnico = escape(str(_nombre(e.tecnico) or ""))
+    cedula_tecnico = escape(str(_cedula(e.tecnico) or ""))
     nombre_asigna = ""
     cargo_asigna = ""
     fecha_txt = escape(e.fecha.strftime("%d/%m/%Y"))
@@ -81,7 +187,7 @@ def construir_pdf(e):
     st_txt_c = estilo("TxtC", 8, False)
     st_txt_l = estilo("TxtL", 8, False, align=TA_LEFT)
     st_cant = estilo("Cant", 8.5, True)
-    st_ser = estilo("Ser", 7.5, False)
+    st_ser = estilo("Ser", 4.5, False)
     st_legal = estilo("Legal", 8.5, False, align=TA_JUSTIFY, leading=12)
     st_lbl = estilo("Lbl", 8, True, align=TA_LEFT)
     st_val = estilo("Val", 8.5, False, align=TA_LEFT)
@@ -262,9 +368,9 @@ def construir_pdf(e):
 
     # --- Caja de texto legal + firma de recibido ---
     texto_legal = (
-        f"Yo <b>{nombre_tecnico or '_______________________________'}</b> "
-        f"identificado con numero de cedula "
-        f"<b>{cedula_tecnico or '_______________'}</b> "
+        "Yo <b>_______________________________</b> "
+        "identificado con numero de cedula "
+        "<b>_______________</b> "
         "de la ciudad _________________ he recibido a partir de la fecha "
         "los elementos de trabajo consignados en este formato, asumiendo "
         "la responsabilidad sobre el uso y cuidado de las mismas, entiendo "
@@ -363,8 +469,8 @@ def construir_excel(e):
     )
 
 
-    nombre_tecnico = str(nombre(e.tecnico) or "")
-    cedula_tecnico = str(cedula(e.tecnico) or "")
+    nombre_tecnico = str(_nombre(e.tecnico) or "")
+    cedula_tecnico = str(_cedula(e.tecnico) or "")
     nombre_asigna = ""
     fecha_txt = e.fecha.strftime("%d/%m/%Y")
 
@@ -524,7 +630,7 @@ def construir_excel(e):
                 # Cinco columnas independientes para seriales.
                 for indice, serial in enumerate(seriales):
                     celda = ws.cell(fila, 5 + indice, serial or None)
-                    celda.font = fuente_item
+                    celda.font = Font(name="Arial", size=5.5)
                     celda.alignment = alineacion_centro
 
                 for col in range(2, 10):
@@ -591,9 +697,9 @@ def construir_excel(e):
         )
 
         texto_legal = (
-            f"Yo {nombre_tecnico or '_______________________________'} "
-            f"identificado con numero de cedula "
-            f"{cedula_tecnico or '_______________'} "
+            "Yo _______________________________ "
+            "identificado con numero de cedula "
+            "_______________ "
             "de la ciudad _________________ he recibido a partir de la fecha "
             "los elementos de trabajo consignados en este formato, asumiendo "
             "la responsabilidad sobre el uso y cuidado de las mismas, entiendo "
