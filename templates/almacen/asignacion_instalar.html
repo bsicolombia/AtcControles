@@ -129,7 +129,7 @@
       </ul>
     </div>
   {% endif %}
-
+  {{ reglas_categoria|json_script:"reglas-categoria" }}
   {{ config_tipos|json_script:"config-tipos" }}
   {{ estados_ejecutados|json_script:"estados-ejecutados" }}
   {{ estados_ivt|json_script:"estados-ivt" }}
@@ -187,7 +187,7 @@
 
           <!-- BLOQUE 1: POR CANTIDAD -->
           <div class="bloque cant">
-            <h3>📦 Material por cantidad <small>codos, niples, etc.</small></h3>
+            <h3>📦 Material por cantidad <small>codos, niples, reguladores, válvulas…</small></h3>
 
             <label for="sel-producto">Material</label>
             <select id="sel-producto">
@@ -212,7 +212,7 @@
 
           <!-- BLOQUE 2: POR SERIAL -->
           <div class="bloque ser">
-            <h3>🔢 Material por serial o código <small>medidores, reguladores…</small></h3>
+            <h3>🔢 Material por serial o código <small>medidores</small></h3>
 
             <div id="caja-prod" class="hidden" style="margin-bottom:8px">
               <label for="sel-prod-serial">¿Qué material es? (el serial no existe en el sistema)</label>
@@ -893,6 +893,21 @@
         var n = parseInt($("in-cantidad").value, 10);
 
         if (!n || n <= 0) return msg("Cantidad inválida.");
+        var info = mapa[String(pid)];
+
+        if (info && info.unico) {
+            var ya = lineas.reduce(function (a, l) {
+                var q = mapa[String(l.producto)];
+                return a + (q && q.categoria === info.categoria ? cantLinea(l) : 0);
+            }, 0);
+
+            if (ya + n > info.maximo) {
+                $("stock").textContent = "✗ Solo puede instalar " + info.maximo +
+                    " " + info.categoria_nombre + " por orden.";
+                $("stock").className = "msg err";
+                return;
+            }
+        }
 
         var d = Math.max(disponible(pid), 0);
         var ex = n - Math.min(n, d);
@@ -959,31 +974,19 @@
         serialPendiente = "";
     }
 
+    var REGLAS_CAT = leerJSON("reglas-categoria", {});
+
     function obtenerReglaCategoria(pid) {
-        var selector = $("sel-prod-serial");
+        var r = REGLAS_CAT[String(pid)];
 
-        if (!selector) return null;
-
-        var opcion = Array.from(selector.options).find(function (op) {
-            return String(op.value) === String(pid);
-        });
-
-        if (!opcion) return null;
-
-        var categoriaId = opcion.getAttribute("data-categoria-id");
-        var categoriaNombre = opcion.getAttribute("data-categoria-nombre");
-        var maximo = parseInt(opcion.getAttribute("data-max-orden"), 10);
-
-        if (!categoriaId || !categoriaNombre) return null;
-        if (isNaN(maximo)) maximo = 1;
+        if (!r) return null;
 
         return {
-            id: String(categoriaId),
-            nombre: categoriaNombre,
-            maximo: maximo
+            id: String(r.id),
+            nombre: r.nombre,
+            maximo: parseInt(r.maximo, 10) || 1
         };
     }
-
     function validarMaximoCategoria(pid) {
         var regla = obtenerReglaCategoria(pid);
 
@@ -1029,6 +1032,12 @@
 
         if (!permiteProducto(pid)) {
             msg("✗ Este tipo solo admite: " + textoPermitidos() + ".", "err");
+            $("in-serial").select();
+            return false;
+        }
+
+        if (mapa[String(pid)] && mapa[String(pid)].unico) {
+            msg("✗ Reguladores y válvulas se agregan en «Material por cantidad».", "err");
             $("in-serial").select();
             return false;
         }

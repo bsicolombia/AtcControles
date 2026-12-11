@@ -44,11 +44,16 @@ class UnidadAdmin(admin.ModelAdmin):
     list_filter = ("estado", "producto")
     search_fields = ("codigo", "numero_serie")
 
-
 @admin.register(Inventario)
 class InventarioAdmin(admin.ModelAdmin):
-    list_display = ("producto", "cantidad_actual", "cantidad_asignada", "cantidad_minima")
+    list_display = ("producto", "cantidad_actual", "cantidad_asignada",
+                    "cantidad_danada", "cantidad_minima")
+    readonly_fields = ("producto", "cantidad_actual", "cantidad_asignada",
+                       "cantidad_danada", "fecha_actualizacion")
+    search_fields = ("producto__nombre", "producto__codigo_producto")
 
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 @admin.register(Asignacion)
 class AsignacionAdmin(admin.ModelAdmin):

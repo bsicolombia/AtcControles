@@ -131,75 +131,67 @@
             {% endif %}
 
 
-            <!-- 2. CONSOLIDACIÓN -->
-            {% if es_admin or es_coordinador %}
-                <details class="nav-seccion" data-nav="consolidacion">
-                    <summary class="nav-grupo">
-                        <span>2. Consolidación / Errores</span>
-                        <span class="nav-flecha">⌄</span>
-                    </summary>
-
-                    <div class="nav-submenu">
-
-                        <a href="{% url 'operaciones:conciliacion_sap' %}"
-                        class="{% if u == 'conciliacion_sap' %}activo{% endif %}">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                                <path d="M9 11l3 3L22 4"/>
-                                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-                            </svg>
-                            A. Consolidación SAP
-                        </a>
-
-                        <a href="{% url 'operaciones:errores_actuales' %}"
-                        class="{% if u == 'errores_actuales' %}activo{% endif %}">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                                <path d="M12 9v4M12 17h.01"/>
-                                <path d="M10.3 3.9L2.5 18a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3l-7.8-14.1a2 2 0 0 0-3.4 0z"/>
-                            </svg>
-                            B. Errores Consolidación
-                        </a>
-
-                    </div>
-                </details>
-            {% endif %}
 
 
-            <!-- 3. ASIGNACIÓN -->
+            <!-- 2. ASIGNACIÓN -->
             {% if request.user.is_authenticated %}
                 <details class="nav-seccion" data-nav="asignacion">
                     <summary class="nav-grupo">
-                        <span>3. Asignación</span>
+                        <span>2. Asignación</span>
                         <span class="nav-flecha">⌄</span>
                     </summary>
 
                     <div class="nav-submenu">
 
+                        {% if request.user.rol == 'DIGITADOR' %}
+
+                        {# El digitador ve: asignaciones, órdenes sin ODS y consultar órdenes #}
                         <a href="{% url 'almacen:asignaciones' %}"
-                        class="{% if u == 'entregas' %}activo{% endif %}">
+                        class="{% if u == 'asignaciones' %}activo{% endif %}">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                                <path d="M3 7h18v13H3z"/>
-                                <path d="M8 7V4h8v3M8 13l3 3 5-5"/>
-                            </svg>
-                            A. Asignaciones
-                        </a>
-
-                        <a href="{% url 'almacen:entregas' %}"
-                        class="{% if u == 'entregas' %}activo{% endif %}">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                                <path d="M3 7h18v13H3z"/>
-                                <path d="M8 7V4h8v3M8 13l3 3 5-5"/>
-                            </svg>
-                            B.Entregas / Devoluciones
-                        </a>
-
-                        <a href="{% url 'almacen:inconsistencias' %}"
-                        class="{% if u == 'inconsistencias' %}activo{% endif %}">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                                <path d="M12 9v4M12 17h.01"/>
                                 <circle cx="12" cy="12" r="9"/>
+                                <path d="M8 12h8M12 8v8"/>
                             </svg>
-                            C. Inconsistencias
+                            Asignaciones
                         </a>
+
+                        <a href="{% url 'almacen:ordenes_sin_ods' %}"
+                        class="{% if u == 'ordenes_sin_ods' %}activo{% endif %}">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                                <circle cx="10.5" cy="10.5" r="6.5"/>
+                                <path d="m16 16 5 5M8 10h5M8 13h3"/>
+                            </svg>
+                            Órdenes sin ODS
+                        </a>
+
+                        <a href="{% url 'operaciones:consulta_orden' %}"
+                        class="{% if u == 'consulta_orden' %}activo{% endif %}">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                                <circle cx="10.5" cy="10.5" r="6.5"/>
+                                <path d="m16 16 5 5M8 10h5M8 13h3"/>
+                            </svg>
+                            Consultar Órdenes
+                        </a>
+
+                    {% else %}
+
+                            {# Resto de roles: menú original #}
+                            <a href="{% url 'almacen:asignaciones' %}"
+                            class="{% if u == 'asignaciones' %}activo{% endif %}">
+                                ... A. Asignaciones ...
+                            </a>
+
+                            <a href="{% url 'almacen:entregas' %}"
+                            class="{% if u == 'entregas' %}activo{% endif %}">
+                                ... B. Entregas / Devoluciones ...
+                            </a>
+
+                            <a href="{% url 'almacen:inconsistencias' %}"
+                            class="{% if u == 'inconsistencias' %}activo{% endif %}">
+                                ... C. Inconsistencias ...
+                            </a>
+
+                        {% endif %}
 
                     </div>
                 </details>
@@ -210,7 +202,7 @@
             {% if puede_ver_almacen %}
                 <details class="nav-seccion" data-nav="registro"> 
                     <summary class="nav-grupo">
-                        <span>4. Registro Materiales</span>
+                        <span>3. Registro Materiales</span>
                         <span class="nav-flecha">⌄</span>
                     </summary>
 
@@ -230,7 +222,7 @@
                                 <path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/>
                                 <circle cx="7.5" cy="7.5" r="1.2"/>
                             </svg>
-                            B. Registrar Material Nuevo
+                            B. Crear Material Nuevo
                         </a>
 
                     </div>
@@ -240,7 +232,7 @@
                 <!-- 5. MOVIMIENTOS -->
                 <details class="nav-seccion" data-nav="movimientos">
                     <summary class="nav-grupo">
-                        <span>5. Movimientos</span>
+                        <span>4. Movimientos</span>
                         <span class="nav-flecha">⌄</span>
                     </summary>
 
@@ -259,7 +251,7 @@
                 <!-- 6. GRUPOS POR MATERIAL -->
                 <details class="nav-seccion" data-nav="grupos"> 
                     <summary class="nav-grupo">
-                        <span>6. Grupos por Material</span>
+                        <span>5. Grupos por Material</span>
                         <span class="nav-flecha">⌄</span>
                     </summary>
 
@@ -283,7 +275,7 @@
             {% if es_admin or es_coordinador %}
                 <details class="nav-seccion" data-nav="carga-sap">
                     <summary class="nav-grupo">
-                        <span>7. Carga SAP MB51</span>
+                        <span>6. Carga SAP MB51</span>
                         <span class="nav-flecha">⌄</span>
                     </summary>
 
@@ -306,6 +298,15 @@
                             B. Historial de Cargas MB51
                         </a>
 
+                        <a href="{% url 'operaciones:conciliacion_sap' %}"
+                        class="{% if u == 'conciliacion_sap' %}activo{% endif %}">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                                <path d="M9 11l3 3L22 4"/>
+                                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+                            </svg>
+                            A. Consolidación SAP
+                        </a>
+
                     </div>
                 </details>
             {% endif %}
@@ -314,7 +315,7 @@
             {% if es_admin or es_coordinador %}
                 <details class="nav-seccion" data-nav="carga-almacen">
                     <summary class="nav-grupo">
-                        <span>8. Carga SAP Almacen IQ09/MB52</span>
+                        <span>7. Carga SAP Almacen IQ09/MB52</span>
                         <span class="nav-flecha">⌄</span>
                     </summary>
 
@@ -512,12 +513,23 @@
     </div>
 
 </div>
-{% include "_burbuja_inconsistencias.html" %}
-{% include "_burbuja_sin_ods.html" %}
-{% include "_burbuja_stock.html" %}
-{% include "_burbuja_iq09.html" %}
-{% include "_burbuja_sapmb51.html" %}
-{% include "_burbujas_comun.html" %}
+{% if request.user.rol == 'DIGITADOR' %}
+    {# Digitador: solo Sin ODS e Inconsistencias #}
+    {% include "_burbuja_inconsistencias.html" %}
+    {% include "_burbuja_sin_ods.html" %}
+    {% include "_burbujas_comun.html" %}
+
+{% elif request.user.rol != 'ALMACENISTA' %}
+    {# Resto de roles (admin, coordinador, etc.): todas #}
+    {% include "_burbuja_inconsistencias.html" %}
+    {% include "_burbuja_sin_ods.html" %}
+    {% include "_burbuja_stock.html" %}
+    {% include "_burbuja_iq09.html" %}
+    {% include "_burbuja_sapmb51.html" %}
+    {% include "_burbujas_comun.html" %}
+
+{# ALMACENISTA: ninguna burbuja por ahora #}
+{% endif %}
 {% endwith %}
 {% endblock %}
 

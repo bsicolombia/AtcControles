@@ -21,27 +21,22 @@ document.addEventListener("DOMContentLoaded", function () {
 
     var previa = unidad.value;
     var stockActual = 0;
-    var productoSerializado = false;
+    var seleccionIndividual = false;
 
     // Aviso de stock
     var aviso = document.createElement("div");
-
     aviso.style.cssText =
         "margin-top:6px;font-size:13px;font-weight:600;";
 
     cant.parentNode.appendChild(aviso);
 
-    function mostrarStock(stock, serializado) {
-
-        var txt = serializado
+    function mostrarStock(stock, individual) {
+        var txt = individual
             ? "unidad(es) disponible(s)"
             : "disponible(s) en almacén";
 
         aviso.textContent = "Stock: " + stock + " " + txt;
-
-        aviso.style.color = stock > 0
-            ? "#2d6a4f"
-            : "#b42318";
+        aviso.style.color = stock > 0 ? "#2d6a4f" : "#b42318";
     }
 
     function validarCantidad() {
@@ -73,9 +68,9 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     }
 
-    // Inicializar Tom Select
-    var tsTecnico = tecnico
-        ? new TomSelect(tecnico, {
+    // TomSelect técnico
+    if (tecnico) {
+        new TomSelect(tecnico, {
             placeholder: "Escriba para buscar un técnico...",
             maxOptions: 200,
             valueField: "value",
@@ -89,45 +84,55 @@ document.addEventListener("DOMContentLoaded", function () {
                     return "<div>" + escape(data.text) + "</div>";
                 }
             }
-        })
-        : null;
+        });
+    }
 
+    // TomSelect unidad
     var tsUnidad = new TomSelect(unidad, {
         placeholder: "Escriba para buscar un código...",
         maxOptions: 500
     });
 
+    // TomSelect producto
     var tsProd = new TomSelect(prod, {
         placeholder: "Escriba el código o el nombre del producto...",
         maxOptions: 200,
         openOnFocus: true,
         selectOnTab: true,
         searchField: ["text"],
+
         render: {
-            // Lista desplegable: código en negrita + nombre
-            option: function (d, escape) {
+            option: function(d, escape) {
                 var partes = (d.text || "").split(" · ");
                 var codigo = partes.shift();
-                return '<div><strong>' + escape(codigo) + '</strong> ' +
-                       '<span style="color:#64748b">' + escape(partes.join(" · ")) + '</span></div>';
+
+                return '<div><strong>' +
+                    escape(codigo) +
+                    '</strong> <span style="color:#64748b">' +
+                    escape(partes.join(" · ")) +
+                    '</span></div>';
             },
-            // Producto ya seleccionado: se ve el código también
-            item: function (d, escape) {
+
+            item: function(d, escape) {
                 var partes = (d.text || "").split(" · ");
                 var codigo = partes.shift();
-                return '<div><strong>' + escape(codigo) + '</strong> · ' +
-                       escape(partes.join(" · ")) + '</div>';
+
+                return '<div><strong>' +
+                    escape(codigo) +
+                    '</strong> · ' +
+                    escape(partes.join(" · ")) +
+                    '</div>';
             }
         }
     });
 
     // Estado inicial
     campoU.style.display = "none";
+
     cant.readOnly = false;
     cant.disabled = false;
     cant.removeAttribute("max");
 
-    // Cargar información del producto
     function cargar() {
 
         var valor = tsProd.getValue();
@@ -140,6 +145,10 @@ document.addEventListener("DOMContentLoaded", function () {
             cant.readOnly = false;
             cant.disabled = false;
             cant.removeAttribute("max");
+            cant.setCustomValidity("");
+
+            stockActual = 0;
+            seleccionIndividual = false;
 
             aviso.textContent = "";
 
@@ -151,48 +160,51 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         fetch(url + "?producto=" + encodeURIComponent(valor))
-            .then(function (r) {
 
+            .then(function(r) {
                 if (!r.ok) {
                     throw new Error("Error consultando el stock");
                 }
-
                 return r.json();
             })
-            .then(function (d) {
+
+            .then(function(d) {
 
                 stockActual = Number(d.stock) || 0;
-                productoSerializado = Boolean(d.serializado);
 
-                if (productoSerializado) {
+                // Esta propiedad decide si se muestra el selector.
+                // No usamos directamente d.serializado.
+                seleccionIndividual = Boolean(
+                    d.seleccion_individual
+                );
 
-                    // PRODUCTO SERIALIZADO
+                if (seleccionIndividual) {
+
+                    // MEDIDORES:
+                    // selección manual de una unidad.
                     campoU.style.display = "";
 
                     cant.value = 1;
                     cant.readOnly = true;
                     cant.disabled = false;
                     cant.removeAttribute("max");
-
                     cant.setCustomValidity("");
 
                     tsUnidad.clear(true);
                     tsUnidad.clearOptions();
 
-                    (d.unidades || []).forEach(function (u) {
-
+                    (d.unidades || []).forEach(function(u) {
                         tsUnidad.addOption({
                             value: String(u.id),
                             text: u.texto
                         });
-
                     });
 
                     tsUnidad.refreshOptions(false);
 
                     if (
                         previa &&
-                        d.unidades.some(function(u) {
+                        (d.unidades || []).some(function(u) {
                             return String(u.id) === String(previa);
                         })
                     ) {
@@ -202,15 +214,16 @@ document.addEventListener("DOMContentLoaded", function () {
                     var ayuda = campoU.querySelector(".ayuda");
 
                     if (ayuda) {
-
                         ayuda.textContent = d.unidades.length
-                            ? "Seleccione la unidad que desea retirar."
+                            ? "Seleccione la unidad que desea entregar."
                             : "No hay unidades disponibles de este producto.";
                     }
 
                 } else {
 
-                    // PRODUCTO NORMAL
+                    // REG / VAL:
+                    // selección automática de códigos por cantidad.
+                    // Otros materiales: cantidad normal.
                     campoU.style.display = "none";
 
                     tsUnidad.clear(true);
@@ -219,22 +232,24 @@ document.addEventListener("DOMContentLoaded", function () {
 
                     cant.readOnly = false;
                     cant.disabled = false;
-
                     cant.min = 1;
                     cant.max = stockActual;
-
                     cant.value = "";
-
                     cant.setCustomValidity("");
-
                 }
 
-                mostrarStock(stockActual, productoSerializado);
-
+                mostrarStock(
+                    stockActual,
+                    seleccionIndividual
+                );
             })
+
             .catch(function(error) {
 
-                console.error("Error al consultar producto:", error);
+                console.error(
+                    "Error al consultar producto:",
+                    error
+                );
 
                 campoU.style.display = "none";
 
@@ -246,35 +261,27 @@ document.addEventListener("DOMContentLoaded", function () {
                     "No fue posible consultar el stock.";
 
                 aviso.style.color = "#b42318";
-
             });
     }
 
     // Cambio de producto
-    tsProd.on("change", function () {
-
+    tsProd.on("change", function() {
         previa = "";
-
         cargar();
-
     });
 
-    // Validar cantidad manual
+    // Validar cantidad
     cant.addEventListener("input", function() {
-
-        if (!productoSerializado) {
+        if (!seleccionIndividual) {
             validarCantidad();
         }
-
     });
 
-    // Cambio de unidad serializada
+    // Cambio de unidad individual
     tsUnidad.on("change", function() {
-
-        if (productoSerializado) {
+        if (seleccionIndividual) {
             cant.value = 1;
         }
-
     });
 
     // Carga inicial

@@ -48,6 +48,27 @@ TRANSICIONES = {
 }
 
 
+
+import re
+
+def usa_codigos_por_cantidad(producto):
+    """
+    Identifica productos que conservan códigos únicos,
+    pero se entregan mediante cantidades.
+
+    Ejemplos: REG y VAL.
+    """
+
+    if producto.tipo_inventario != Producto.TipoInventario.SERIALIZADO:
+        return False
+
+    if producto.requiere_numero_serie:
+        return False
+
+    return UnidadSerializada.objects.filter(
+        producto=producto
+    ).exists()
+
 class ErrorInventario(Exception):
     """Error de regla de negocio apto para mostrar al usuario."""
 
@@ -57,17 +78,15 @@ class ErrorInventario(Exception):
 # ============================================================
 
 def _inventario(producto):
-    """
-    Obtiene y bloquea el inventario del producto
-    dentro de una transacción.
-    """
-    inventario, _ = (
+    # Si es el primer movimiento del producto, crea el inventario en 0
+    Inventario.objects.get_or_create(producto=producto)
+
+    # Luego lo bloquea para actualizar el stock de forma segura
+    return (
         Inventario.objects
         .select_for_update()
-        .get_or_create(producto=producto)
+        .get(producto=producto)
     )
-    return inventario
-
 
 # ============================================================
 # CONSECUTIVO DE UNIDADES SERIALIZADAS
@@ -353,6 +372,26 @@ def registrar_ingreso(
 
     return creadas
 
+# ============================================================
+# CLAVE PARA ORDENAR CÓDIGOS NATURALMENTE
+# REG-2 antes de REG-10
+# ============================================================
+
+import re
+
+
+def _clave_codigo_unidad(unidad):
+    codigo = (unidad.codigo or "").strip()
+    coincidencia = re.match(r"^(.*?)(\d+)$", codigo)
+
+    if coincidencia:
+        return (
+            coincidencia.group(1),
+            int(coincidencia.group(2))
+        )
+
+    return (codigo, 0)
+
 
 # ============================================================
 # ASIGNAR MATERIAL
@@ -369,17 +408,6 @@ def asignar(
     fecha=None,
     observaciones="",
 ):
-    """
-    Entrega material a un técnico.
-
-    Serializado:
-        una unidad = cantidad 1.
-
-    No serializado:
-        se descuenta la cantidad solicitada
-        del stock disponible.
-    """
-
     if cantidad < 1:
         raise ErrorInventario(
             "La cantidad debe ser mayor que cero."
@@ -387,7 +415,89 @@ def asignar(
 
     inv = _inventario(producto)
 
-    if producto.es_serializado:
+    inv = (
+        Inventario.objects
+        .select_for_update()
+        .get(pk=inv.pk)
+    )
+
+    # --------------------------------------------------------
+    # 1. REG / VAL:
+    # SERIALIZADOS CON CÓDIGOS ÚNICOS, PERO POR CANTIDAD
+    # --------------------------------------------------------
+    if usa_codigos_por_cantidad(producto):
+
+        if inv.cantidad_actual < cantidad:
+            raise ErrorInventario(
+                f"Stock insuficiente: hay {inv.cantidad_actual} "
+                f"disponible(s) y se piden {cantidad}."
+            )
+
+        unidades = list(
+            UnidadSerializada.objects
+            .select_for_update()
+            .filter(
+                producto=producto,
+                estado=EstadoU.DISPONIBLE,
+            )
+        )
+
+        unidades.sort(key=_clave_codigo_unidad)
+
+        if len(unidades) < cantidad:
+            raise ErrorInventario(
+                f"No hay suficientes códigos disponibles para "
+                f"{producto.nombre_completo}. "
+                f"Solicitados: {cantidad}; "
+                f"disponibles: {len(unidades)}."
+            )
+
+        seleccionadas = unidades[:cantidad]
+        asignaciones = []
+
+        for u in seleccionadas:
+
+            u.estado = EstadoU.ASIGNADO
+            u.fecha_cambio_estado = timezone.now()
+
+            u.save(update_fields=[
+                "estado",
+                "fecha_cambio_estado",
+            ])
+
+            a = Asignacion.objects.create(
+                tecnico=tecnico,
+                producto=producto,
+                unidad_serializada=u,
+                cantidad=1,
+                cantidad_instalada=0,
+                estado=EstadoA.ASIGNADA,
+                fecha_asignacion=fecha or timezone.localdate(),
+                observaciones=observaciones,
+                usuario=usuario,
+            )
+
+            MovimientoInventario.objects.create(
+                producto=producto,
+                unidad_serializada=u,
+                asignacion=a,
+                tipo_movimiento=Mov.ASIGNACION,
+                cantidad=1,
+                usuario=usuario,
+                observacion=(observaciones or "").strip(),
+            )
+
+            asignaciones.append(a)
+
+        # Se devuelve la primera para mantener compatibilidad
+        # con las vistas que esperan una sola asignación.
+        asignacion = asignaciones[0]
+
+    # --------------------------------------------------------
+    # 2. MEDIDORES:
+    # SERIALIZADOS CON NÚMERO DE SERIE FÍSICO
+    # --------------------------------------------------------
+    elif producto.es_serializado:
 
         if unidad is None:
             raise ErrorInventario(
@@ -408,8 +518,7 @@ def asignar(
 
         if unidad.estado != EstadoU.DISPONIBLE:
             raise ErrorInventario(
-                f"La unidad {unidad.codigo} no está disponible "
-                f"(estado: {unidad.get_estado_display()})."
+                f"La unidad {unidad.codigo} no está disponible."
             )
 
         cantidad = 1
@@ -417,52 +526,82 @@ def asignar(
         unidad.estado = EstadoU.ASIGNADO
         unidad.fecha_cambio_estado = timezone.now()
 
-        unidad.save(
-            update_fields=[
-                "estado",
-                "fecha_cambio_estado",
-            ]
+        unidad.save(update_fields=[
+            "estado",
+            "fecha_cambio_estado",
+        ])
+
+        asignacion = Asignacion.objects.create(
+            tecnico=tecnico,
+            producto=producto,
+            unidad_serializada=unidad,
+            cantidad=1,
+            cantidad_instalada=0,
+            estado=EstadoA.ASIGNADA,
+            fecha_asignacion=fecha or timezone.localdate(),
+            observaciones=observaciones,
+            usuario=usuario,
         )
 
+        MovimientoInventario.objects.create(
+            producto=producto,
+            unidad_serializada=unidad,
+            asignacion=asignacion,
+            tipo_movimiento=Mov.ASIGNACION,
+            cantidad=1,
+            usuario=usuario,
+            observacion=(observaciones or "").strip(),
+        )
+
+    # --------------------------------------------------------
+    # 3. OTROS MATERIALES:
+    # CANTIDAD NORMAL, SIN CÓDIGOS INDIVIDUALES
+    # --------------------------------------------------------
     else:
+
         unidad = None
 
-    if inv.cantidad_actual < cantidad:
-        raise ErrorInventario(
-            f"Stock insuficiente: hay "
-            f"{inv.cantidad_actual} disponible(s) "
-            f"y se piden {cantidad}."
+        if inv.cantidad_actual < cantidad:
+            raise ErrorInventario(
+                f"Stock insuficiente: hay {inv.cantidad_actual} "
+                f"disponible(s) y se piden {cantidad}."
+            )
+
+        asignacion = Asignacion.objects.create(
+            tecnico=tecnico,
+            producto=producto,
+            unidad_serializada=None,
+            cantidad=cantidad,
+            cantidad_instalada=0,
+            estado=EstadoA.ASIGNADA,
+            fecha_asignacion=fecha or timezone.localdate(),
+            observaciones=observaciones,
+            usuario=usuario,
         )
 
-    asignacion = Asignacion.objects.create(
-        tecnico=tecnico,
-        producto=producto,
-        unidad_serializada=unidad,
-        cantidad=cantidad,
-        fecha_asignacion=(
-            fecha or timezone.localdate()
-        ),
-        observaciones=observaciones,
-        usuario=usuario,
-    )
+        MovimientoInventario.objects.create(
+            producto=producto,
+            unidad_serializada=None,
+            asignacion=asignacion,
+            tipo_movimiento=Mov.ASIGNACION,
+            cantidad=cantidad,
+            usuario=usuario,
+            observacion=(observaciones or "").strip(),
+        )
+
+    # --------------------------------------------------------
+    # ACTUALIZAR INVENTARIO UNA SOLA VEZ
+    # --------------------------------------------------------
 
     inv.cantidad_actual -= cantidad
     inv.cantidad_asignada += cantidad
 
-    inv.save()
-
-    MovimientoInventario.objects.create(
-        producto=producto,
-        unidad_serializada=unidad,
-        asignacion=asignacion,
-        tipo_movimiento=Mov.ASIGNACION,
-        cantidad=cantidad,
-        usuario=usuario,
-        observacion=(observaciones or "").strip(),
-    )
+    inv.save(update_fields=[
+        "cantidad_actual",
+        "cantidad_asignada",
+    ])
 
     return asignacion
-
 # Cuántas unidades serializadas (medidor, regulador, válvula...) de una
 # misma categoría se permiten por orden. Si Categoria.max_por_orden está
 # vacío, se usa este valor.
@@ -851,22 +990,15 @@ def cambiar_estado(
         ajuste = 1
 
     if ajuste:
+        inv = _inventario(unidad.producto)
+        inv.cantidad_actual = max(inv.cantidad_actual + ajuste, 0)
 
-        inv = _inventario(
-            unidad.producto
-        )
+        if nuevo_valor == E.DAÑADO:
+            inv.cantidad_danada += 1
+        elif anterior == E.DAÑADO:
+            inv.cantidad_danada = max(inv.cantidad_danada - 1, 0)
 
-        inv.cantidad_actual = max(
-            inv.cantidad_actual + ajuste,
-            0,
-        )
-
-        inv.save(
-            update_fields=[
-                "cantidad_actual",
-                "fecha_actualizacion",
-            ]
-        )
+        inv.save(update_fields=["cantidad_actual", "cantidad_danada", "fecha_actualizacion"])
 
     MovimientoInventario.objects.create(
         producto=unidad.producto,
@@ -1024,7 +1156,6 @@ def devolver(
 # ============================================================
 # DEVOLVER MATERIAL POR CANTIDAD
 # ============================================================
-
 @transaction.atomic
 def devolver_cantidad(
     *,
@@ -1036,13 +1167,6 @@ def devolver_cantidad(
     estado_retorno=EstadoU.DISPONIBLE,
     detalle_devoluciones=None,
 ):
-    """
-    Devuelve material no serializado.
-
-    Registra devoluciones parciales y completas, conservando
-    las cantidades instaladas y generando el detalle para el comprobante.
-    """
-
     observacion = (observacion or "").strip()
 
     if not observacion:
@@ -1070,7 +1194,6 @@ def devolver_cantidad(
     if detalle_devoluciones is None:
         detalle_devoluciones = []
 
-    # Bloquear asignaciones pendientes.
     asigs = list(
         Asignacion.objects
         .select_for_update()
@@ -1078,12 +1201,22 @@ def devolver_cantidad(
             tecnico=tecnico,
             producto=producto,
             estado=EstadoA.ASIGNADA,
-            unidad_serializada__isnull=True,
         )
+        .select_related("unidad_serializada")
         .order_by("pk")
     )
 
-    total_pendiente = sum(a.cantidad_pendiente for a in asigs)
+    # Primero los códigos internos REG/VAL.
+    asigs.sort(
+        key=lambda a: (
+            0,
+            _clave_codigo_unidad(a.unidad_serializada)
+        ) if a.unidad_serializada_id else (1, a.pk)
+    )
+
+    total_pendiente = sum(
+        a.cantidad_pendiente for a in asigs
+    )
 
     if cantidad > total_pendiente:
         raise ErrorInventario(
@@ -1092,7 +1225,6 @@ def devolver_cantidad(
             f"pero intentas devolver {cantidad}."
         )
 
-    # Bloquear inventario.
     inv = (
         Inventario.objects
         .select_for_update()
@@ -1117,54 +1249,93 @@ def devolver_cantidad(
             continue
 
         tomar = min(resto, pendiente)
-        nueva_cantidad = a.cantidad - tomar
 
-        # Devolución parcial: separar la cantidad devuelta.
-        if nueva_cantidad > 0:
-            a.cantidad = nueva_cantidad
+        if a.unidad_serializada_id:
+            # ==============================================
+            # REG/VAL: devolución de código individual.
+            # ==============================================
+            if tomar != 1:
+                raise ErrorInventario(
+                    f"Cantidad incorrecta para el código "
+                    f"{a.unidad_serializada.codigo}."
+                )
 
-            if a.cantidad_instalada >= nueva_cantidad:
-                a.estado = EstadoA.INSTALADA
+            u = (
+                UnidadSerializada.objects
+                .select_for_update()
+                .get(pk=a.unidad_serializada_id)
+            )
 
-            a.save(
-                update_fields=[
+            if u.estado != EstadoU.ASIGNADO:
+                raise ErrorInventario(
+                    f"El código {u.codigo} no está asignado."
+                )
+
+            u.estado = estado_retorno
+            u.fecha_cambio_estado = timezone.now()
+            u.save(update_fields=[
+                "estado",
+                "fecha_cambio_estado",
+            ])
+
+            a.estado = EstadoA.DEVUELTA
+            a.observaciones = _sumar_observacion(
+                a.observaciones,
+                f"Devolución: {observacion}",
+            )
+            a.save(update_fields=[
+                "estado",
+                "observaciones",
+                "fecha_modificacion",
+            ])
+
+            devuelta = a
+
+        else:
+            # ==============================================
+            # OTROS MATERIALES: devolución por cantidad.
+            # ==============================================
+            nueva_cantidad = a.cantidad - tomar
+
+            if nueva_cantidad > 0:
+                a.cantidad = nueva_cantidad
+
+                if a.cantidad_instalada >= nueva_cantidad:
+                    a.estado = EstadoA.INSTALADA
+
+                a.save(update_fields=[
                     "cantidad",
                     "estado",
                     "fecha_modificacion",
-                ]
-            )
+                ])
 
-            devuelta = Asignacion.objects.create(
-                tecnico=a.tecnico,
-                producto=a.producto,
-                cantidad=tomar,
-                cantidad_instalada=0,
-                estado=EstadoA.DEVUELTA,
-                fecha_asignacion=a.fecha_asignacion,
-                observaciones=_sumar_observacion(
-                    a.observaciones,
+                devuelta = Asignacion.objects.create(
+                    tecnico=a.tecnico,
+                    producto=a.producto,
+                    cantidad=tomar,
+                    cantidad_instalada=0,
+                    estado=EstadoA.DEVUELTA,
+                    fecha_asignacion=a.fecha_asignacion,
+                    observaciones=_sumar_observacion(
+                        a.observaciones,
+                        f"Devolución: {observacion}",
+                    ),
+                    usuario=a.usuario,
+                )
+
+            else:
+                devuelta = a
+                devuelta.estado = EstadoA.DEVUELTA
+                devuelta.observaciones = _sumar_observacion(
+                    devuelta.observaciones,
                     f"Devolución: {observacion}",
-                ),
-                usuario=a.usuario,
-            )
-
-        # Devolución completa: la asignación original queda devuelta.
-        else:
-            devuelta = a
-            devuelta.estado = EstadoA.DEVUELTA
-            devuelta.observaciones = _sumar_observacion(
-                devuelta.observaciones,
-                f"Devolución: {observacion}",
-            )
-            devuelta.save(
-                update_fields=[
+                )
+                devuelta.save(update_fields=[
                     "estado",
                     "observaciones",
                     "fecha_modificacion",
-                ]
-            )
+                ])
 
-        # IMPORTANTE: registrar tanto las parciales como las completas.
         detalle_devoluciones.append({
             "asignacion": devuelta,
             "producto": producto,
@@ -1179,6 +1350,7 @@ def devolver_cantidad(
 
         MovimientoInventario.objects.create(
             producto=producto,
+            unidad_serializada=a.unidad_serializada,
             asignacion=devuelta,
             tipo_movimiento=Mov.DEVOLUCION,
             cantidad=tomar,
@@ -1197,7 +1369,6 @@ def devolver_cantidad(
             "No fue posible completar la devolución."
         )
 
-    # Actualizar inventario una sola vez.
     inv.cantidad_asignada -= cantidad
 
     if estado_retorno == EstadoU.DISPONIBLE:
@@ -1205,13 +1376,11 @@ def devolver_cantidad(
     else:
         inv.cantidad_danada += cantidad
 
-    inv.save(
-        update_fields=[
-            "cantidad_asignada",
-            "cantidad_actual",
-            "cantidad_danada",
-        ]
-    )
+    inv.save(update_fields=[
+        "cantidad_asignada",
+        "cantidad_actual",
+        "cantidad_danada",
+    ])
 
     return cantidad
 
@@ -1372,8 +1541,8 @@ def sincronizar_materiales_operacion(*, operacion, payload, usuario):
     diferencias.
 
     payload = [
-        {"producto_id": 3, "seriales": ["ABC123"]},     # serializado
-        {"producto_id": 8, "cantidad": 2},              # por cantidad
+        {"producto_id": 3, "seriales": ["ABC123"]},     # medidor
+        {"producto_id": 8, "cantidad": 1},              # REG/VAL y por cantidad
     ]
 
     Todas las validaciones del payload ocurren ANTES de modificar nada.
@@ -1399,13 +1568,14 @@ def sincronizar_materiales_operacion(*, operacion, payload, usuario):
     fecha = operacion.fecha_ejecucion or operacion.fecha_operacion
     motivo = f"Edicion de la orden {operacion.numero_orden}."
 
-        # ========================================================
+    # ========================================================
     # 1) LEER Y VALIDAR LO QUE SE PIDE (sin tocar la BD)
     # ========================================================
     deseado_cant = {}          # {producto_id: cantidad}
-    deseado_serial = []        # [(producto_id, serial)]
+    deseado_serial = []        # [(producto_id, serial o codigo)]
     conteo_categoria = {}      # {categoria_id: unidades que SE INSTALAN}
     vistos = set()             # seriales ya usados en este formulario
+    sin_unidad = []            # REG/VAL pedidos sin unidad asignada
 
     instaladas_en_orden = set(
         Asignacion.objects
@@ -1428,7 +1598,8 @@ def sincronizar_materiales_operacion(*, operacion, payload, usuario):
 
         validar_material_ods(operacion.tipo_operacion.codigo_ods, producto)
 
-        if producto.es_serializado:
+        # MEDIDORES: seleccion individual por numero de serie.
+        if producto.es_serializado and not usa_codigos_por_cantidad(producto):
             cat = producto.categoria
             limite = _limite_por_orden(cat)
 
@@ -1440,34 +1611,77 @@ def sincronizar_materiales_operacion(*, operacion, payload, usuario):
                 clave = s.lower()
                 if clave in vistos:
                     raise ErrorInventario(
-                        f"Duplicado: el serial {s} esta repetido en la orden."
+                        f"Duplicado: el serial {s} está repetido en la orden."
                     )
+
                 vistos.add(clave)
                 deseado_serial.append((pid, s))
 
                 if _se_instalara(s, tecnico, instaladas_en_orden):
                     n = conteo_categoria.get(cat.pk, 0) + 1
                     conteo_categoria[cat.pk] = n
+
                     if n > limite:
                         raise ErrorInventario(
-                            f"Duplicado: la orden {operacion.numero_orden} solo "
-                            f"permite {limite} {cat.nombre.lower()} y esta "
-                            f"enviando mas ({s}). Deje solo uno."
+                            f"Duplicado: la orden {operacion.numero_orden} "
+                            f"solo permite {limite} {cat.nombre.lower()} "
+                            f"y está enviando más ({s}). Deje solo uno."
                         )
-        else:
-            try:
-                cant = int(item.get("cantidad") or 0)
-            except (TypeError, ValueError):
-                raise ErrorInventario(
-                    f"Cantidad invalida en {producto.nombre_completo}."
-                )
-            if cant < 0:
-                raise ErrorInventario(
-                    f"La cantidad de {producto.nombre_completo} no puede ser negativa."
-                )
-            if cant > 0:
-                deseado_cant[pid] = deseado_cant.get(pid, 0) + cant
 
+            continue
+
+        # De aqui en adelante todo llega por cantidad.
+        try:
+            cant = int(item.get("cantidad") or 0)
+        except (TypeError, ValueError):
+            raise ErrorInventario(
+                f"Cantidad inválida en {producto.nombre_completo}."
+            )
+
+        if cant < 0:
+            raise ErrorInventario(
+                f"La cantidad de {producto.nombre_completo} no puede ser negativa."
+            )
+        if cant == 0:
+            continue
+
+        # MATERIALES NORMALES
+        if not usa_codigos_por_cantidad(producto):
+            deseado_cant[pid] = deseado_cant.get(pid, 0) + cant
+            continue
+
+        # REG y VAL: se pide cantidad y el sistema escoge el codigo.
+        cat = producto.categoria
+        limite = _limite_por_orden(cat)
+        n = conteo_categoria.get(cat.pk, 0) + cant
+        conteo_categoria[cat.pk] = n
+
+        if n > limite:
+            raise ErrorInventario(
+                f"La orden {operacion.numero_orden} solo permite "
+                f"{limite} {cat.nombre.lower()}. Está intentando registrar {n}."
+            )
+
+        base = Asignacion.objects.filter(
+            producto=producto, unidad_serializada__isnull=False,
+        ).select_related("unidad_serializada")
+
+        # Primero la que ya esta en esta orden (para no gastar otra al editar)
+        elegidas = list(base.filter(
+            operacion=operacion, estado=EstadoA.INSTALADA,
+        ).order_by("pk")[:cant])
+
+        # Si falta, la primera asignada al tecnico
+        if len(elegidas) < cant:
+            elegidas += list(base.filter(
+                tecnico=tecnico, estado=EstadoA.ASIGNADA,
+            ).order_by("fecha_asignacion", "pk")[:cant - len(elegidas)])
+
+        for a in elegidas:
+            deseado_serial.append((pid, a.unidad_serializada.codigo))
+
+        if cant > len(elegidas):
+            sin_unidad.append((producto, cant - len(elegidas)))
 
     # ========================================================
     # 2) ESTADO ACTUAL
@@ -1481,34 +1695,38 @@ def sincronizar_materiales_operacion(*, operacion, payload, usuario):
     ).exclude(tipo__in=TIPOS_IVT).delete()
 
     actuales = list(
-        Asignacion.objects.select_for_update()
+        Asignacion.objects
+        .select_for_update()
         .filter(operacion=operacion, estado=EstadoA.INSTALADA)
+        .select_related("producto", "unidad_serializada")
         .order_by("-pk")
     )
 
-    # Depurar filas duplicadas de una misma unidad
-    por_unidad = {}
+    por_unidad = {}     # medidores, REG y VAL
+    por_producto = {}   # materiales por cantidad
+
     for a in actuales:
-        if not a.unidad_serializada_id:
-            continue
-        if a.unidad_serializada_id in por_unidad:
+        if not a.unidad_serializada_id or not a.producto.es_serializado:
+            por_producto.setdefault(a.producto_id, []).append(a)
+
+        elif a.unidad_serializada_id in por_unidad:
+            # Fila duplicada de una misma unidad
             a.estado = EstadoA.DEVUELTA
             a.observaciones = _sumar_observacion(
-                a.observaciones, "Fila duplicada depurada al editar la orden.")
-            a.save(update_fields=["estado", "observaciones", "fecha_modificacion"])
+                a.observaciones,
+                "Fila duplicada depurada al editar la orden."
+            )
+            a.save(update_fields=[
+                "estado", "observaciones", "fecha_modificacion",
+            ])
+
         else:
             por_unidad[a.unidad_serializada_id] = a
-    actuales = [a for a in actuales if a.estado == EstadoA.INSTALADA]
-
-    por_producto = {}
-    for a in actuales:
-        if not a.unidad_serializada_id:
-            por_producto.setdefault(a.producto_id, []).append(a)
 
     novedades = []
 
     # ========================================================
-    # 3) SERIALIZADOS
+    # 3) SERIALIZADOS (medidores, REG y VAL)
     # ========================================================
     conservar, por_instalar = set(), []
     for pid, serial in deseado_serial:
@@ -1522,12 +1740,12 @@ def sincronizar_materiales_operacion(*, operacion, payload, usuario):
         else:
             por_instalar.append((pid, serial))
 
-    # Primero se quita lo que sobra (asi se puede cambiar un medidor por otro)
+    # Primero se quita lo que sobra (asi se puede cambiar una unidad por otra)
     for uid, a in por_unidad.items():
         if uid not in conservar:
             _revertir_serial(asignacion=a, usuario=usuario, motivo=motivo)
 
-    # Luego se instala lo nuevo (instalar() vuelve a validar el limite)
+    # Luego se instala lo nuevo
     for pid, serial in por_instalar:
         n = instalar_serial(
             serial=serial, producto_id=pid, tecnico=tecnico,
@@ -1560,14 +1778,17 @@ def sincronizar_materiales_operacion(*, operacion, payload, usuario):
                 if resto <= 0:
                     break
                 tomar = min(resto, a.cantidad)
+
                 if a.pk in reg_ids:
                     _devolver_instalacion_a_almacen(
                         asignacion=a, cantidad=tomar,
-                        usuario=usuario, motivo=motivo)
+                        usuario=usuario, motivo=motivo,
+                    )
                 else:
                     _revertir_cantidad(
                         asignacion=a, cantidad=tomar,
-                        usuario=usuario, motivo=motivo)
+                        usuario=usuario, motivo=motivo,
+                    )
                 resto -= tomar
 
         elif deseado > actual:
@@ -1578,7 +1799,19 @@ def sincronizar_materiales_operacion(*, operacion, payload, usuario):
                 operacion=operacion, fecha=fecha,
             ))
 
+    # ========================================================
+    # 5) REG / VAL REPORTADOS SIN UNIDAD ASIGNADA
+    # ========================================================
+    for producto, falta in sin_unidad:
+        novedades.append(Inconsistencia.objects.create(
+            tipo=Inconsistencia.Tipo.EXCEDE_CANTIDAD,
+            tecnico=tecnico, producto=producto, cantidad=falta,
+            instalado=False, operacion=operacion, usuario=usuario,
+            detalle=f"Reportó {producto.nombre_completo} sin tener unidad asignada.",
+        ))
+
     return novedades
+
 @transaction.atomic
 def revertir_instalacion(
     *,
@@ -1938,7 +2171,6 @@ def instalar_serial(*, serial, producto_id, tecnico, usuario, operacion,
         instalado=True, asignacion_anterior=asig_prev, estado_anterior=estado_prev,
         tecnico_anterior=tecnico_prev, asignacion_regularizada=nueva,
     )
-
 @transaction.atomic
 def instalar_cantidad(
     *,
@@ -1950,17 +2182,15 @@ def instalar_cantidad(
     fecha,
     observaciones="",
 ):
-    """
-    Instala únicamente cantidades previamente asignadas
-    al técnico.
-
-    Todo excedente queda como inconsistencia.
-    Nunca consume inventario disponible automáticamente.
-    """
-
     if cantidad < 1:
         raise ErrorInventario(
             "La cantidad que se va a instalar debe ser mayor que cero."
+        )
+
+    # Los medidores deben seguir por instalar_serial().
+    if producto.es_serializado and not usa_codigos_por_cantidad(producto):
+        raise ErrorInventario(
+            "Este producto debe instalarse mediante selección individual."
         )
 
     novedades = []
@@ -1973,22 +2203,24 @@ def instalar_cantidad(
             tecnico=tecnico,
             producto=producto,
             estado=EstadoA.ASIGNADA,
-            unidad_serializada__isnull=True,
         )
+        .select_related("unidad_serializada")
         .order_by("pk")
     )
 
-    total_asignado = sum(
-        a.cantidad_pendiente
-        for a in asignaciones
+    # Primero códigos internos REG/VAL, luego cantidad normal.
+    asignaciones.sort(
+        key=lambda a: (
+            0,
+            _clave_codigo_unidad(a.unidad_serializada)
+        ) if a.unidad_serializada_id else (1, a.pk)
     )
 
-    # --------------------------------------------------------
-    # INSTALAR SOLO LO QUE TIENE ASIGNADO EL TÉCNICO
-    # --------------------------------------------------------
+    total_asignado = sum(
+        a.cantidad_pendiente for a in asignaciones
+    )
 
     for asignacion in asignaciones:
-
         if resto <= 0:
             break
 
@@ -1998,6 +2230,11 @@ def instalar_cantidad(
             continue
 
         tomar = min(resto, pendiente)
+
+        # Para REG/VAL, cada asignación vinculada a un código
+        # representa una pieza individual.
+        if asignacion.unidad_serializada_id:
+            tomar = 1
 
         instalar(
             asignacion=asignacion,
@@ -2010,12 +2247,7 @@ def instalar_cantidad(
 
         resto -= tomar
 
-    # --------------------------------------------------------
-    # REGISTRAR EXCEDENTE SIN CONSUMIR INVENTARIO
-    # --------------------------------------------------------
-
     if resto > 0:
-
         tipo = (
             T.EXCEDE_CANTIDAD
             if total_asignado > 0
@@ -2032,15 +2264,11 @@ def instalar_cantidad(
                 cantidad=resto,
                 instalado=False,
                 detalle=(
-                    f"El técnico reportó {cantidad} "
-                    f"unidad(es) instaladas de "
-                    f"{producto.nombre_completo}. "
-                    f"Tenía {total_asignado} unidad(es) "
-                    f"pendientes de instalación. "
+                    f"El técnico reportó {cantidad} unidad(es) "
+                    f"instaladas de {producto.nombre_completo}. "
+                    f"Tenía {total_asignado} unidad(es) asignadas. "
                     f"Se instalaron únicamente las asignadas. "
-                    f"Las {resto} restantes quedan como "
-                    f"inconsistencia y no se descontaron "
-                    f"del inventario disponible."
+                    f"Las {resto} restantes quedan como inconsistencia."
                 ),
             )
         )
@@ -2606,3 +2834,19 @@ def validar_material_ods(codigo_ods, producto):
 
 def materiales_por_ods_json():
     return {ods: sorted(c) for ods, c in MATERIALES_POR_ODS.items()}
+
+def reglas_categoria_json():
+    """{producto_id: {id, nombre, maximo}} para todos los productos serializados."""
+    productos = (
+        Producto.objects
+        .filter(estado=True, tipo_inventario=Producto.TipoInventario.SERIALIZADO)
+        .select_related("categoria")
+    )
+    return {
+        str(p.pk): {
+            "id": str(p.categoria_id),
+            "nombre": p.categoria.nombre,
+            "maximo": _limite_por_orden(p.categoria),   # max_por_orden o 1
+        }
+        for p in productos
+    }

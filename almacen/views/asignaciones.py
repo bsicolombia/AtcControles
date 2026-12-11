@@ -170,11 +170,15 @@ class TecnicoDevolverView(RolRequeridoMixin, TemplateView):
             if a.cantidad_pendiente <= 0:
                 continue
 
-            if a.unidad_serializada_id:
+            # SOLAMENTE PRODUCTOS SERIALIZADOS (MEDIDORES)
+            if (
+                a.producto.tipo_inventario
+                == a.producto.TipoInventario.SERIALIZADO
+            ):
 
-                # Incluye serial físico y códigos internos.
                 self.seriales.append(a)
 
+            # REGULADORES, VÁLVULAS Y DEMÁS PRODUCTOS POR CANTIDAD
             else:
 
                 g = self.grupos.setdefault(
@@ -186,8 +190,6 @@ class TecnicoDevolverView(RolRequeridoMixin, TemplateView):
                 )
 
                 g["pendiente"] += a.cantidad_pendiente
-                
-        self.ivt_rangos = services.rangos_ivt(tecnico=self.tecnico)
 
     # ==========================================================
     # CONSTRUIR CONTEXTO
@@ -264,7 +266,7 @@ class TecnicoDevolverView(RolRequeridoMixin, TemplateView):
             ),
 
             valores_post=valores_post,
-            ivt_rangos=self.ivt_rangos,
+            ivt_rangos=getattr(self, "ivt_rangos", []),
             ivt_filas=kwargs.get("ivt_filas", []),
             error_ivt=errores_celdas.get("ivt", []),
         )

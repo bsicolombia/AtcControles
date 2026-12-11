@@ -63,13 +63,16 @@ class TecnicoAsignacionesView(RolRequeridoMixin, TemplateView):
             )
 
         ctx["materiales_por_ods"] = services.materiales_por_ods_json()
+        ctx["reglas_categoria"] = services.reglas_categoria_json()
 
         ctx["cancelar_url"] = cancelar_url
         ctx["tecnico"] = self.tecnico
         ctx["pend_cantidad"] = pend_cantidad
         ctx["pend_seriales"] = pend_seriales
         ctx["productos_serializados"] = Producto.objects.filter(
-            estado=True, tipo_inventario=Producto.TipoInventario.SERIALIZADO
+            estado=True,
+            tipo_inventario=Producto.TipoInventario.SERIALIZADO,
+            requiere_numero_serie=True,
         ).select_related("categoria").order_by("nombre", "medida")
         ctx["tipos_inconsistencia"] = dict(Inconsistencia.Tipo.choices)
         ctx["payload_previo"] = payload_previo
@@ -242,6 +245,7 @@ class AsignacionInstalarView(FormPageMixin, RolRequeridoMixin, FormView):
             ods: sorted(codigos)
             for ods, codigos in services.MATERIALES_POR_ODS.items()
         }
+        ctx["reglas_categoria"] = services.reglas_categoria_json()
 
         ctx["asignacion"] = a
         ctx["subtitulo"] = f"{detalle} · asignado a {a.tecnico}"
@@ -465,9 +469,11 @@ def editar_instalacion(request, pk):
         "materiales_por_ods": services.materiales_por_ods_json(),
         "pend_cantidad": pend_cantidad,
         "pend_seriales": pend_seriales,
+        "reglas_categoria": services.reglas_categoria_json(),
         "productos_serializados": Producto.objects.filter(
             estado=True,
             tipo_inventario=Producto.TipoInventario.SERIALIZADO,
+            requiere_numero_serie=True,
         ).select_related("categoria").order_by("nombre", "medida"),
         "cancelar_url": reverse(
             "operaciones:detalle", kwargs={"pk": operacion.pk}

@@ -18,6 +18,11 @@ from django.views.generic import ListView, View, UpdateView, FormView, DetailVie
 from usuarios.roles import ROLES_ALMACEN
 from ..models import Asignacion, Categoria
 from .. import services
+from almacen.services import (
+    asignar,
+    devolver,
+    usa_codigos_por_cantidad,
+)
 from operaciones.models import RegistroActividad
 from ..forms import CambioEstadoForm, UnidadForm
 
@@ -327,31 +332,65 @@ class UnidadesDisponiblesJson(RolRequeridoMixin, View):
     roles_permitidos = ROLES_ALMACEN
 
     def get(self, request):
-        producto = request.GET.get("producto")
-        data = {"serializado": False, "stock": 0, "unidades": []}
+        producto_id = request.GET.get("producto")
 
-        if producto:
-            p = get_object_or_404(Producto, pk=producto)
+        data = {
+            "serializado": False,
+            "por_cantidad": False,
+            "seleccion_individual": False,
+            "stock": 0,
+            "unidades": [],
+        }
+
+        if producto_id:
+            p = get_object_or_404(
+                Producto,
+                pk=producto_id
+            )
+
+            # Clasificación real del producto.
             data["serializado"] = p.es_serializado
 
-            if p.es_serializado:
+            # REG / VAL: tienen códigos, pero se entregan por cantidad.
+            data["por_cantidad"] = usa_codigos_por_cantidad(p)
+
+            # Solo los medidores requieren selección manual.
+            data["seleccion_individual"] = (
+                p.es_serializado
+                and not data["por_cantidad"]
+            )
+
+            if data["seleccion_individual"]:
+
                 unidades = (
                     UnidadSerializada.objects
-                    .filter(producto=p, estado=UnidadSerializada.Estado.DISPONIBLE)
+                    .filter(
+                        producto=p,
+                        estado=UnidadSerializada.Estado.DISPONIBLE,
+                    )
                     .order_by("numero_serie", "codigo")
                 )
+
                 data["unidades"] = [
                     {
                         "id": u.id,
                         "texto": u.etiqueta,
-                        "serial": u.numero_serie or u.codigo
+                        "serial": u.numero_serie or u.codigo,
                     }
                     for u in unidades
                 ]
+
                 data["stock"] = len(data["unidades"])
+
             else:
-                inv = Inventario.objects.filter(producto=p).first()
-                data["stock"] = inv.cantidad_actual if inv else 0
+
+                inv = Inventario.objects.filter(
+                    producto=p
+                ).first()
+
+                data["stock"] = (
+                    inv.cantidad_actual if inv else 0
+                )
 
         return JsonResponse(data)
 

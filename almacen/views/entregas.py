@@ -117,32 +117,70 @@ class EntregaCreateView(RolRequeridoMixin, TemplateView):
                 break
         return resueltos, errores
 
+    def _es_material_por_cantidad(self, producto):
+        nombre = (producto.nombre_completo or "").strip().upper()
+
+        return (
+            nombre.startswith("REG ")
+            or nombre.startswith("REGULADOR")
+            or nombre.startswith("VALV")
+            or nombre.startswith("VÁLV")
+        )
+
     def _resolver(self, items):
-        """Valida el JSON del navegador contra la BD (no se confía en el cliente)."""
+        """Valida el JSON del navegador contra la BD."""
+
         resueltos, errores = [], []
+
         for it in items:
             try:
-                p = Producto.objects.get(pk=int(it["producto"]), estado=True)
+                p = Producto.objects.get(
+                    pk=int(it["producto"]),
+                    estado=True
+                )
             except (Producto.DoesNotExist, KeyError, ValueError, TypeError):
                 errores.append("Hay un material inválido en la lista.")
                 continue
 
-            if p.es_serializado:
-                ids = [int(u["id"]) for u in it.get("unidades", [])]
-                unidades = list(UnidadSerializada.objects.filter(pk__in=ids, producto=p))
+            # REG y VAL se manejan por cantidad, aunque estén
+            # clasificados como serializados en la base de datos.
+            por_cantidad = self._es_material_por_cantidad(p)
+
+            if p.es_serializado and not por_cantidad:
+
+                ids = []
+
+                try:
+                    ids = [int(u["id"]) for u in it.get("unidades", [])]
+                except (ValueError, TypeError, KeyError):
+                    errores.append(f"{p.nombre_completo}: seriales inválidos.")
+                    continue
+
+                unidades = list(
+                    UnidadSerializada.objects.filter(
+                        pk__in=ids,
+                        producto=p
+                    )
+                )
+
                 if not ids or len(unidades) != len(set(ids)):
                     errores.append(f"{p.nombre_completo}: seriales inválidos.")
                     continue
+
                 resueltos.append((p, len(unidades), unidades))
+
             else:
                 try:
                     cant = int(it.get("cantidad", 0))
                 except (ValueError, TypeError):
                     cant = 0
+
                 if cant <= 0:
                     errores.append(f"{p.nombre_completo}: cantidad inválida.")
                     continue
+
                 resueltos.append((p, cant, []))
+
         return resueltos, errores
 
     def post(self, request, *args, **kwargs):
@@ -188,25 +226,48 @@ class EntregaCreateView(RolRequeridoMixin, TemplateView):
                     observaciones=d["observaciones"],
                 )
                 for producto, cantidad, unidades in resueltos:
-                    if producto.es_serializado:
+
+                    por_cantidad = self._es_material_por_cantidad(producto)
+
+                    # MEDIDORES y demás serializados: conservar validación individual.
+                    if producto.es_serializado and not por_cantidad:
+
                         for u in unidades:
                             services.asignar(
-                                producto=producto, tecnico=d["tecnico"], usuario=request.user,
-                                cantidad=1, unidad=u, fecha=d["fecha"],
+                                producto=producto,
+                                tecnico=d["tecnico"],
+                                usuario=request.user,
+                                cantidad=1,
+                                unidad=u,
+                                fecha=d["fecha"],
                                 observaciones=d["observaciones"],
                             )
+
                             EntregaItem.objects.create(
-                                entrega=entrega, producto=producto, unidad=u,
-                                serial=u.numero_serie or u.codigo, cantidad=1,
+                                entrega=entrega,
+                                producto=producto,
+                                unidad=u,
+                                serial=u.numero_serie or u.codigo,
+                                cantidad=1,
                             )
+
+                    # REG, VAL y materiales por cantidad.
                     else:
+
                         services.asignar(
-                            producto=producto, tecnico=d["tecnico"], usuario=request.user,
-                            cantidad=cantidad, unidad=None, fecha=d["fecha"],
+                            producto=producto,
+                            tecnico=d["tecnico"],
+                            usuario=request.user,
+                            cantidad=cantidad,
+                            unidad=None,
+                            fecha=d["fecha"],
                             observaciones=d["observaciones"],
                         )
+
                         EntregaItem.objects.create(
-                            entrega=entrega, producto=producto, cantidad=cantidad,
+                            entrega=entrega,
+                            producto=producto,
+                            cantidad=cantidad,
                         )
 
                 # ---- IVT: cada rango es una línea más del documento ----

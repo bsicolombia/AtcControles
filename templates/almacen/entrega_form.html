@@ -515,12 +515,28 @@
       var ya = enLinea(valor) ? cantLinea(enLinea(valor)) : 0;
       pintarStock(d.stock - ya);
 
-      if (d.serializado) {
-        $("pane-serial").classList.remove("hidden");
-        $("in-serial").focus();
+      // Reguladores y válvulas: se manejan por cantidad
+      var codigo = String(seleccionado.nombre || "").trim().toUpperCase();
+
+      var esRegulador = codigo.includes("REG ") ||
+                      codigo.includes("REGULADOR");
+
+      var esValvula = codigo.includes("VALV") ||
+                      codigo.includes("VÁLV");
+
+      var porCantidad = esRegulador || esValvula;
+
+      if (d.serializado && !porCantidad) {
+
+          // Medidores y demás materiales serializados
+          $("pane-serial").classList.remove("hidden");
+          $("in-serial").focus();
+
       } else {
-        $("pane-cant").classList.remove("hidden");
-        $("in-cantidad").value = 1;
+
+          // Materiales normales, reguladores y válvulas
+          $("pane-cant").classList.remove("hidden");
+          $("in-cantidad").value = 1;
       }
     })
     .catch(function () {
@@ -547,13 +563,28 @@
       l = {
         producto: seleccionado.id,
         nombre: seleccionado.nombre,
-        serializado: !!info.serializado,
+        serializado: !!info.serializado &&
+          !(
+              String(seleccionado.nombre || "").toUpperCase().includes("REG ") ||
+              String(seleccionado.nombre || "").toUpperCase().includes("REGULADOR") ||
+              String(seleccionado.nombre || "").toUpperCase().includes("VALV") ||
+              String(seleccionado.nombre || "").toUpperCase().includes("VÁLV")
+          ),
         cantidad: 0,
         unidades: []
       };
       lineas.push(l);
     }
     return l;
+  }
+
+  function esMaterialPorCantidad(producto) {
+      const nombre = String(producto?.nombre || "").toUpperCase();
+
+      return nombre.includes("REG ") ||
+            nombre.includes("REGULADOR") ||
+            nombre.includes("VALV") ||
+            nombre.includes("VÁLV");
   }
 
   /* ---------- agregar cantidad ---------- */
@@ -565,8 +596,8 @@
     var n = parseInt($("in-cantidad").value, 10);
     if (!n || n <= 0) return msg("Cantidad inválida.", false);
 
-    if (info.serializado) {
-      return msg("Este material requiere validar cada serial individualmente.", false);
+    if (info.serializado && !esMaterialPorCantidad(seleccionado)) {
+        return msg("Este material requiere validar cada serial individualmente.", false);
     }
 
     if (n > disponible()) {

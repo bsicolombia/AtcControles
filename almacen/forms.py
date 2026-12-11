@@ -572,34 +572,57 @@ class AsignacionForm(EstiloMixin, forms.Form):
         unidad = data.get("unidad")
         cantidad = data.get("cantidad")
 
-        if producto and producto.es_serializado:
+        if not producto:
+            return data
+
+        # ======================================================
+        # PRODUCTOS SERIALIZADOS: SOLAMENTE MEDIDORES
+        # ======================================================
+
+        if producto.es_serializado:
+
             if not unidad:
                 self.add_error(
                     "unidad",
-                    "Seleccione la unidad que se entrega.",
+                    "Seleccione el código de la unidad que se entrega."
                 )
+
             elif unidad.producto_id != producto.pk:
                 self.add_error(
                     "unidad",
-                    "Esa unidad no pertenece al producto elegido.",
+                    "El código seleccionado no pertenece al producto."
                 )
 
             data["cantidad"] = 1
 
-        elif producto and cantidad:
-            inv = Inventario.objects.filter(
-                producto=producto
-            ).first()
+        # ======================================================
+        # PRODUCTOS POR CANTIDAD: REGULADORES, VÁLVULAS, ETC.
+        # ======================================================
 
-            disponible = inv.cantidad_actual if inv else 0
+        else:
 
-            if cantidad > disponible:
+            if unidad:
                 self.add_error(
-                    "cantidad",
-                    f"Solo hay {disponible} disponible(s) de "
-                    f"{producto.nombre_completo} y está intentando "
-                    f"asignar {cantidad}.",
+                    "unidad",
+                    "Este producto se asigna por cantidad. "
+                    "No debe seleccionar un código individual."
                 )
+
+            if cantidad is not None:
+
+                inv = Inventario.objects.filter(
+                    producto=producto
+                ).first()
+
+                disponible = inv.cantidad_actual if inv else 0
+
+                if cantidad > disponible:
+                    self.add_error(
+                        "cantidad",
+                        f"Solo hay {disponible} disponible(s) de "
+                        f"{producto.nombre_completo} y está intentando "
+                        f"asignar {cantidad}."
+                    )
 
         return data
 

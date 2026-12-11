@@ -20,101 +20,144 @@ def _fijar_actividad(operacion, actividad):
         operacion.actividad = actividad
         operacion.save(update_fields=["actividad", "fecha_modificacion"])
 
+
 # ============================================================
 # INSTALAR / DEVOLVER · PANTALLA DEL TÉCNICO (varios materiales)
 # ============================================================
 def _datos_pendientes_tecnico(tecnico, operacion=None):
-    """
-    Devuelve (cantidad, seriales) para el formulario de instalación.
-
-    cantidad: TODOS los materiales por cantidad activos, con lo que el
-              técnico tiene pendiente (0 si no tiene nada asignado).
-              Si instala más de lo pendiente, el servicio lo registra
-              como inconsistencia.
-    seriales: unidades serializadas que el técnico tiene asignadas.
-
-    Si se pasa `operacion` (modo edición), lo ya instalado en esa orden
-    cuenta como disponible para que no se marque como excedente.
-    """
     pendientes = (
         Asignacion.objects
-        .filter(tecnico=tecnico, estado=Asignacion.Estado.ASIGNADA)
-        .select_related("producto", "unidad_serializada")
+        .filter(
+            tecnico=tecnico,
+            estado=Asignacion.Estado.ASIGNADA
+        )
+        .select_related(
+            "producto",
+            "producto__categoria",
+            "unidad_serializada",
+        )
         .order_by("producto__nombre", "producto__medida", "id")
     )
 
     pend = {}
     seriales = []
 
+    def es_serial_individual(producto):
+        return (
+            producto.es_serializado
+            and producto.requiere_numero_serie
+        )
+
+    def agregar_serial(a):
+        u = a.unidad_serializada
+
+        seriales.append({
+            "id": u.pk,
+            "serial": u.numero_serie or u.codigo,
+            "codigo": u.codigo,
+            "producto": a.producto_id,
+            "categoria": a.producto.categoria_id,
+            "nombre": a.producto.nombre_completo,
+        })
+
+    # --------------------------------------------------------
+    # ASIGNACIONES PENDIENTES DEL TÉCNICO
+    # --------------------------------------------------------
     for a in pendientes:
         if a.cantidad_pendiente <= 0:
             continue
-        if a.unidad_serializada_id:
-            u = a.unidad_serializada
-            seriales.append({
-                "id": u.pk,
-                "serial": u.numero_serie or u.codigo,
-                "codigo": u.codigo,
-                "producto": a.producto_id,
-                "categoria": a.producto.categoria_id,
-                "nombre": a.producto.nombre_completo,
-            })
-        else:
-            pend[a.producto_id] = pend.get(a.producto_id, 0) + a.cantidad_pendiente
 
+        if a.unidad_serializada_id and es_serial_individual(a.producto):
+            # MEDIDORES: selección individual por serial.
+            agregar_serial(a)
+
+        else:
+            # REG, VAL y materiales normales: por cantidad.
+            pend[a.producto_id] = (
+                pend.get(a.producto_id, 0) + a.cantidad_pendiente
+            )
+
+    # --------------------------------------------------------
+    # ASIGNACIONES YA INSTALADAS DE LA OPERACIÓN EN EDICIÓN
+    # --------------------------------------------------------
     if operacion is not None:
         instaladas = (
             Asignacion.objects
-            .filter(operacion=operacion, estado=Asignacion.Estado.INSTALADA)
-            .select_related("producto", "unidad_serializada")
+            .filter(
+                operacion=operacion,
+                estado=Asignacion.Estado.INSTALADA
+            )
+            .select_related(
+                "producto",
+                "producto__categoria",
+                "unidad_serializada",
+            )
         )
-        for a in instaladas:
-            if a.unidad_serializada_id:
-                u = a.unidad_serializada
-                seriales.append({
-                    "id": u.pk,
-                    "serial": u.numero_serie or u.codigo,
-                    "codigo": u.codigo,
-                    "producto": a.producto_id,
-                    "categoria": a.producto.categoria_id,
-                    "nombre": a.producto.nombre_completo,
-                })
-            else:
-                pend[a.producto_id] = pend.get(a.producto_id, 0) + a.cantidad
 
-    cantidad = [
-        {
+        for a in instaladas:
+            if a.unidad_serializada_id and es_serial_individual(a.producto):
+                # Los medidores instalados siguen apareciendo individualmente
+                # para que se conserven al editar la operación.
+                agregar_serial(a)
+
+            else:
+                # REG, VAL y materiales normales se contabilizan por cantidad.
+                pend[a.producto_id] = (
+                    pend.get(a.producto_id, 0) + a.cantidad
+                )
+
+    # --------------------------------------------------------
+    # LISTA DE MATERIALES POR CANTIDAD
+    # --------------------------------------------------------
+    cantidad = []
+    productos = Producto.objects.filter(estado=True).exclude(
+        tipo_inventario=Producto.TipoInventario.SERIALIZADO,
+        requiere_numero_serie=True,
+    ).select_related("categoria").order_by("nombre", "medida")
+
+    for p in productos:
+        total = pend.get(p.pk, 0)
+        if total <= 0 and not p.es_serializado:
+            continue
+        cantidad.append({
             "id": p.pk,
             "codigo": p.codigo_producto or "",
             "nombre": p.nombre_completo,
-            "pendiente": pend.get(p.pk, 0),
-            "asignado": pend.get(p.pk, 0) > 0,
-        }
-        for p in Producto.objects.filter(
-            estado=True,
-            tipo_inventario=Producto.TipoInventario.CANTIDAD,
-        ).order_by("nombre", "medida")
-    ]
+            "pendiente": total,
+            "asignado": total > 0,
+            "unico": p.es_serializado,          # REG / VAL
+            "categoria": p.categoria_id,
+            "categoria_nombre": p.categoria.nombre,
+            "maximo": p.categoria.max_por_orden or 1,
+        })
+
     return cantidad, seriales
 
 def _payload_desde_bd(operacion):
     """
-    Lo que hoy tiene la orden, en el formato del formulario:
-    lo instalado + lo reportado como inconsistencia (no instalado).
+    Devuelve lo instalado y lo reportado como inconsistencia
+    en el formato que utiliza el formulario.
     """
+
     asignaciones = (
         Asignacion.objects
-        .filter(operacion=operacion, estado=Asignacion.Estado.INSTALADA)
+        .filter(
+            operacion=operacion,
+            estado=Asignacion.Estado.INSTALADA
+        )
         .select_related("producto", "unidad_serializada")
         .order_by("pk")
     )
 
-    seriales = {}      # producto_id -> item
-    cantidades = {}    # producto_id -> item
+    seriales = {}
+    cantidades = {}
 
     for a in asignaciones:
-        if a.unidad_serializada_id:
+
+        # ÚNICAMENTE los productos SERIALIZADOS van por serial.
+        if a.unidad_serializada_id and a.producto.requiere_numero_serie:
             u = a.unidad_serializada
+
             item = seriales.setdefault(a.producto_id, {
                 "producto": a.producto_id,
                 "categoria": a.producto.categoria_id,
@@ -123,11 +166,14 @@ def _payload_desde_bd(operacion):
                 "cantidad": 0,
                 "unidades": [],
             })
+
             item["unidades"].append({
                 "id": u.id,
                 "serial": u.numero_serie or u.codigo,
             })
+
         else:
+            # REG/VAL con código interno cuentan como cantidad.
             item = cantidades.setdefault(a.producto_id, {
                 "producto": a.producto_id,
                 "nombre": a.producto.nombre_completo,
@@ -135,9 +181,9 @@ def _payload_desde_bd(operacion):
                 "cantidad": 0,
                 "unidades": [],
             })
+
             item["cantidad"] += a.cantidad
 
-    # Lo reportado pero NO instalado (inconsistencias pendientes)
     reportadas = (
         Inconsistencia.objects
         .filter(
@@ -152,7 +198,9 @@ def _payload_desde_bd(operacion):
 
     for n in reportadas:
         p = n.producto
-        if n.serial_reportado:
+
+        # Los medidores siguen por serial.
+        if p.es_serializado and n.serial_reportado:
             item = seriales.setdefault(p.pk, {
                 "producto": p.pk,
                 "categoria": p.categoria_id,
@@ -161,6 +209,7 @@ def _payload_desde_bd(operacion):
                 "cantidad": 0,
                 "unidades": [],
             })
+
             item["unidades"].append({
                 "id": n.unidad_serializada_id,
                 "serial": n.serial_reportado,
@@ -168,6 +217,7 @@ def _payload_desde_bd(operacion):
                 "instala": False,
                 "aviso": n.detalle,
             })
+
         else:
             item = cantidades.setdefault(p.pk, {
                 "producto": p.pk,
@@ -176,10 +226,10 @@ def _payload_desde_bd(operacion):
                 "cantidad": 0,
                 "unidades": [],
             })
+
             item["cantidad"] += n.cantidad
 
     return list(seriales.values()) + list(cantidades.values())
-
 
 def _leer_payload(request):
     """

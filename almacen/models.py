@@ -509,8 +509,17 @@ class Asignacion(models.Model):
 
     @property
     def cantidad_pendiente(self):
-        if self.unidad_serializada_id:
-            return 0 if self.estado == self.Estado.INSTALADA else 1
+
+        if self.producto.es_serializado:
+
+            return (
+                0
+                if self.estado in (
+                    self.Estado.INSTALADA,
+                    self.Estado.DEVUELTA,
+                )
+                else 1
+            )
 
         return max(
             self.cantidad - self.cantidad_instalada,

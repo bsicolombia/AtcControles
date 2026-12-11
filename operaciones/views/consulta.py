@@ -13,7 +13,7 @@ from operaciones.models import RegistroSAP, Operacion, TipoOperacion, Anomalia, 
 from almacen.models import UnidadSerializada, Inconsistencia, Asignacion
 from usuarios.mixins import RolRequeridoMixin
 from django.views.generic import TemplateView, View
-from usuarios.roles import ROLES_ALMACEN
+from usuarios.roles import ROLES_ALMACEN, ROLES_DIGITADOR
 from django.db.models import Q
 from django.contrib.auth import get_user_model
 
@@ -21,7 +21,7 @@ from django.contrib.auth import get_user_model
 User = get_user_model()
 
 class ConsultaOrdenView(RolRequeridoMixin, TemplateView):
-    roles_permitidos = ROLES_ALMACEN
+    roles_permitidos = ROLES_DIGITADOR
     template_name = "operaciones/consulta_orden.html"
 
     @staticmethod

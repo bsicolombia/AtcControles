@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
+{% load l10n %}
 
 {% block titulo %}{{ titulo }}{% endblock %}
 
@@ -322,7 +323,7 @@
             </div>
 
 
-                        <!-- ==========================================
+            <!-- ==========================================
                   DATOS DE RECEPCIÓN DE LA REMISIÓN
                  ========================================== -->
 
@@ -527,7 +528,6 @@
                  ========================================== -->
 
             <div id="seriales-seccion" class="seriales-box">
-                
 
                 <div class="campo">
                     <label for="{{ form.numeros_serie.id_for_label }}">
@@ -584,7 +584,7 @@
 
             <div class="campo ingreso-campo">
 
-                <label>Cajas de IVT</label>
+                <label>Cantidad de IVT'S</label>
 
                 <div id="ivt-cajas"></div>
 
@@ -594,12 +594,12 @@
 
                 <span class="ayuda" style="display:block;margin-top:8px">
                     Cada caja corresponde a un rango consecutivo.
-                    Ejemplo: inicial 00001 y cantidad 100 = 00001 a 00100.
+                    Ejemplo: inicial 000001 y cantidad 100 = 000001 a 000100.
                 </span>
 
                 <div class="aviso-codigo visible" style="margin-top:12px">
                     <strong>Siguiente consecutivo sugerido:</strong>
-                    {{ siguiente_ivt|stringformat:"05d" }}
+                    {{ siguiente_ivt|unlocalize|stringformat:"06d" }}
                 </div>
 
             </div>
@@ -669,6 +669,14 @@ document.addEventListener("DOMContentLoaded", function () {
     const infoReferencia = document.getElementById("info-referencia");
     const infoMedida = document.getElementById("info-medida");
     const infoUnidad = document.getElementById("info-unidad");
+
+    // Límite y formato de los consecutivos IVT (6 dígitos)
+    const MAX_IVT = 999999;
+    const ANCHO_IVT = 6;
+
+    function pad(n) {
+        return String(n).padStart(ANCHO_IVT, "0");
+    }
 
     // 1) FOTOCOPIA: guardamos los data-* de cada opción ANTES de activar Tom Select
     const datosProductos = {};
@@ -821,7 +829,7 @@ document.addEventListener("DOMContentLoaded", function () {
         actualizarContador();
     }
 
-        // ==========================================
+    // ==========================================
     // REMISIÓN: mostrar/ocultar datos de recepción
     // ==========================================
     const urlRemision = "{% url 'almacen:api_remision' %}";
@@ -850,11 +858,7 @@ document.addEventListener("DOMContentLoaded", function () {
         camposRemision.forEach(function (c) {
             c.required = nueva;           // obligatorios solo si es nueva
             c.disabled = !nueva;          // lo deshabilitado no se envía
-            if (!nueva && c.type !== "file") {
-                c.value = "";
-            } else if (!nueva) {
-                c.value = "";
-            }
+            if (!nueva) c.value = "";
         });
 
         if (modo === "existe" && datos) {
@@ -912,144 +916,143 @@ document.addEventListener("DOMContentLoaded", function () {
 
     // Si el formulario volvió con errores, recupera la info del producto elegido
     actualizarProducto(selectorProducto.getValue());
-    
-// ==========================================
-// TIPO DE INGRESO: MATERIAL / IVT
-// ==========================================
 
-const radios = document.querySelectorAll(
-    'input[name="tipo_ingreso"]'
-);
+    // ==========================================
+    // TIPO DE INGRESO: MATERIAL / IVT
+    // ==========================================
 
-const bloqueMaterial = document.getElementById("bloque-material");
-const bloqueIVT = document.getElementById("bloque-ivt");
-const contCajas = document.getElementById("ivt-cajas");
-const btnAddCaja = document.getElementById("btn-add-caja");
+    const radios = document.querySelectorAll('input[name="tipo_ingreso"]');
 
-const siguienteIVT = Number("{{ siguiente_ivt|default:1 }}");
+    const bloqueMaterial = document.getElementById("bloque-material");
+    const bloqueIVT = document.getElementById("bloque-ivt");
+    const contCajas = document.getElementById("ivt-cajas");
+    const btnAddCaja = document.getElementById("btn-add-caja");
 
-const reqProducto = producto.required;
-const reqCantidad = cantidad ? cantidad.required : false;
+    // unlocalize evita "617.151" con separador de miles
+    const siguienteIVT = Number("{{ siguiente_ivt|default:1|unlocalize }}") || 1;
 
-function pad(n) {
-    return String(n).padStart(5, "0");
-}
+    const reqProducto = producto.required;
+    const reqCantidad = cantidad ? cantidad.required : false;
 
-// Crear una caja
-function filaCaja(ini = "", cant = "") {
+    // Crear una caja
+    function filaCaja(ini = "", cant = "") {
 
-    const div = document.createElement("div");
-    div.className = "ivt-caja";
+        const div = document.createElement("div");
+        div.className = "ivt-caja";
 
-    const inputInicial = document.createElement("input");
-    inputInicial.type = "number";
-    inputInicial.min = "1";
-    inputInicial.name = "ivt_inicial";
-    inputInicial.className = "input";
-    inputInicial.placeholder = "Consecutivo inicial";
-    inputInicial.required = true;
-    inputInicial.value = ini;
+        const inputInicial = document.createElement("input");
+        inputInicial.type = "number";
+        inputInicial.min = "1";
+        inputInicial.max = String(MAX_IVT);
+        inputInicial.name = "ivt_inicial";
+        inputInicial.className = "input";
+        inputInicial.placeholder = "Consecutivo inicial";
+        inputInicial.required = true;
+        inputInicial.value = ini;
 
-    const inputCantidad = document.createElement("input");
-    inputCantidad.type = "number";
-    inputCantidad.min = "1";
-    inputCantidad.name = "ivt_cantidad";
-    inputCantidad.className = "input";
-    inputCantidad.placeholder = "Cantidad";
-    inputCantidad.required = true;
-    inputCantidad.value = cant;
+        const inputCantidad = document.createElement("input");
+        inputCantidad.type = "number";
+        inputCantidad.min = "1";
+        inputCantidad.name = "ivt_cantidad";
+        inputCantidad.className = "input";
+        inputCantidad.placeholder = "Cantidad";
+        inputCantidad.required = true;
+        inputCantidad.value = cant;
 
-    const rango = document.createElement("small");
-    rango.className = "ivt-rango";
-    rango.textContent = "—";
+        const rango = document.createElement("small");
+        rango.className = "ivt-rango";
+        rango.textContent = "—";
 
-    const eliminar = document.createElement("button");
-    eliminar.type = "button";
-    eliminar.className = "ivt-eliminar";
-    eliminar.textContent = "×";
-    eliminar.title = "Eliminar caja";
+        const eliminar = document.createElement("button");
+        eliminar.type = "button";
+        eliminar.className = "ivt-eliminar";
+        eliminar.textContent = "×";
+        eliminar.title = "Eliminar caja";
 
-    function calcular() {
+        function calcular() {
 
-        const inicial = parseInt(inputInicial.value, 10);
-        const cantidadCaja = parseInt(inputCantidad.value, 10);
+            const inicial = parseInt(inputInicial.value, 10);
+            const cantidadCaja = parseInt(inputCantidad.value, 10);
 
-        inputInicial.setCustomValidity("");
-        inputCantidad.setCustomValidity("");
+            inputInicial.setCustomValidity("");
+            inputCantidad.setCustomValidity("");
 
-        if (
-            !Number.isInteger(inicial) ||
-            !Number.isInteger(cantidadCaja) ||
-            inicial < 1 ||
-            cantidadCaja < 1
-        ) {
-            rango.textContent = "—";
-            return;
+            if (
+                !Number.isInteger(inicial) ||
+                !Number.isInteger(cantidadCaja) ||
+                inicial < 1 ||
+                cantidadCaja < 1
+            ) {
+                rango.textContent = "—";
+                return;
+            }
+
+            const final = inicial + cantidadCaja - 1;
+
+            if (final > MAX_IVT) {
+                const maxCant = Math.max(0, MAX_IVT - inicial + 1);
+
+                inputCantidad.setCustomValidity(
+                    "Con inicial " + pad(inicial) + " solo caben " +
+                    maxCant + " IVT (máximo " + pad(MAX_IVT) + ")."
+                );
+
+                rango.textContent = "Excede " + pad(MAX_IVT) + " (máx. " + maxCant + ")";
+                return;
+            }
+
+            rango.textContent = pad(inicial) + " - " + pad(final);
         }
 
-        const final = inicial + cantidadCaja - 1;
+        inputInicial.addEventListener("input", calcular);
+        inputCantidad.addEventListener("input", calcular);
 
-        if (final > 99999) {
+        eliminar.addEventListener("click", function () {
+            div.remove();
+        });
 
-            inputCantidad.setCustomValidity(
-                "El rango no puede superar el consecutivo 99999."
-            );
+        div.appendChild(inputInicial);
+        div.appendChild(inputCantidad);
+        div.appendChild(rango);
+        div.appendChild(eliminar);
 
-            rango.textContent = "Rango inválido";
-            return;
-        }
+        contCajas.appendChild(div);
 
-        rango.textContent = pad(inicial) + " - " + pad(final);
+        // Aplicar el estado según el tipo de ingreso seleccionado
+        const esIVT = document.querySelector(
+            'input[name="tipo_ingreso"]:checked'
+        )?.value === "IVT";
+
+        div.querySelectorAll("input").forEach(function (campo) {
+            campo.disabled = !esIVT;
+            campo.required = esIVT;
+        });
+
+        calcular();
     }
 
-    inputInicial.addEventListener("input", calcular);
-    inputCantidad.addEventListener("input", calcular);
+    // Agregar caja
+    btnAddCaja.addEventListener("click", function () {
 
-    eliminar.addEventListener("click", function () {
-        div.remove();
-    });
+        let siguiente = siguienteIVT;
 
-    div.appendChild(inputInicial);
-    div.appendChild(inputCantidad);
-    div.appendChild(rango);
-    div.appendChild(eliminar);
+        const filas = contCajas.querySelectorAll(".ivt-caja");
 
-    contCajas.appendChild(div);
-    // Aplicar el estado según el tipo de ingreso seleccionado
-    const esIVT = document.querySelector(
-        'input[name="tipo_ingreso"]:checked'
-    )?.value === "IVT";
+        if (filas.length) {
 
-    div.querySelectorAll("input").forEach(function(campo) {
-        campo.disabled = !esIVT;
-        campo.required = esIVT;
-    });
+            const ultima = filas[filas.length - 1];
+            const campos = ultima.querySelectorAll("input");
 
-    calcular();
-}
+            const inicial = parseInt(campos[0].value, 10);
+            const cantidadCaja = parseInt(campos[1].value, 10);
 
-// Agregar caja
-btnAddCaja.addEventListener("click", function () {
-
-    let siguiente = siguienteIVT;
-
-    const filas = contCajas.querySelectorAll(".ivt-caja");
-
-    if (filas.length) {
-
-        const ultima = filas[filas.length - 1];
-        const campos = ultima.querySelectorAll("input");
-
-        const inicial = parseInt(campos[0].value, 10);
-        const cantidadCaja = parseInt(campos[1].value, 10);
-
-        if (inicial > 0 && cantidadCaja > 0) {
-            siguiente = inicial + cantidadCaja;
+            if (inicial > 0 && cantidadCaja > 0) {
+                siguiente = inicial + cantidadCaja;
+            }
         }
-    }
 
-    filaCaja(siguiente, "");
-});
+        filaCaja(siguiente, "");
+    });
 
     function cambiarTipo() {
 
@@ -1082,10 +1085,9 @@ btnAddCaja.addEventListener("click", function () {
                 serialesSeccion.classList.contains("visible");
         }
 
-        // IMPORTANTE:
         // Los campos IVT deben estar habilitados solamente
         // cuando se selecciona IVT.
-        contCajas.querySelectorAll("input").forEach(function(campo) {
+        contCajas.querySelectorAll("input").forEach(function (campo) {
             campo.disabled = !esIVT;
             campo.required = esIVT;
         });
@@ -1100,8 +1102,7 @@ btnAddCaja.addEventListener("click", function () {
         radio.addEventListener("change", cambiarTipo);
     });
 
-    // Primera caja
-        // Crear primera caja si no existe
+    // Crear primera caja si no existe
     if (!contCajas.querySelector(".ivt-caja")) {
         filaCaja(siguienteIVT, "");
     }

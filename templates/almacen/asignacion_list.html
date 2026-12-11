@@ -524,7 +524,22 @@
     border-color: #a7c5b2;
     color: var(--verde-900);
 }
+/* antes: .tecnico-acciones .btn-gestionar-nuevo:last-child */
+.tecnico-acciones .btn-gestionar-nuevo:last-child:not(:first-child) {
+    background: #fff;
+    border-color: #94a3b8;
+    color: #334155;
+}
+.tecnico-acciones .btn-gestionar-nuevo:last-child:not(:first-child):hover {
+    background: #f1f5f9;
+    border-color: #64748b;
+    color: var(--texto);
+}
 
+/* Si solo hay un botón, ocupa todo el ancho */
+.tecnico-acciones:has(> .btn-gestionar-nuevo:only-child) {
+    grid-template-columns: 1fr;
+}
 /* Instalar = acción principal (sólido) */
 .tecnico-acciones .btn-gestionar-nuevo:first-child {
     background: var(--verde-900);
@@ -896,11 +911,13 @@
             </p>
         </div>
 
+        {% if request.user.rol != 'DIGITADOR' %}
         <div class="acciones">
             <a class="btn btn-primario" href="{% url 'almacen:asignacion_crear' %}">
                 + Nueva asignación
             </a>
         </div>
+        {% endif %}
     </div>
 
 
@@ -1056,13 +1073,15 @@
 
                                         <div class="tecnico-acciones">
                                             <a class="btn-gestionar-nuevo"
-                                               href="{% url 'almacen:tecnico_asignaciones' tecnico_data.tecnico.pk %}">
+                                            href="{% url 'almacen:tecnico_asignaciones' tecnico_data.tecnico.pk %}">
                                                 Instalar
                                             </a>
+                                            {% if request.user.rol != 'DIGITADOR' %}
                                             <a class="btn-gestionar-nuevo"
-                                               href="{% url 'almacen:tecnico_devolver' tecnico_data.tecnico.pk %}">
+                                            href="{% url 'almacen:tecnico_devolver' tecnico_data.tecnico.pk %}">
                                                 Devolver
                                             </a>
+                                            {% endif %}
                                         </div>
 
                                     </div>

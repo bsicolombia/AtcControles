@@ -146,12 +146,6 @@ class OperacionUpdateView(
                 },
             )
 
-            payload = normalizado
-            logging.getLogger(__name__).warning("PAYLOAD orden %s: %s", self.get_object().numero_orden, payload)
-            novedades = services_inventario.sincronizar_materiales_operacion(
-                    operacion=self.object, payload=payload, usuario=self.request.user,
-                )
-            logging.getLogger(__name__).warning("NOVEDADES creadas: %s", len(novedades or []))
             services_sap.reconciliar_ordenes_seguro(antes["numero_orden"], self.object.numero_orden)
 
             messages.success(
@@ -372,6 +366,8 @@ class OperacionUpdateView(
             "cancel_url": reverse_lazy("operaciones:consulta_orden"),
             "modo_edicion": True,
         })
+        ctx["materiales_por_ods"] = services_inventario.materiales_por_ods_json()
+        ctx["reglas_categoria"] = services_inventario.reglas_categoria_json()
 
         ctx.update(contexto_tipos())
 
