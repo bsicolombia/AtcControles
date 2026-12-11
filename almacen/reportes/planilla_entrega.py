@@ -2,117 +2,151 @@ from ..selectors import agrupar_items
 from types import SimpleNamespace
 from django.shortcuts import get_object_or_404
 from ..models import EntregaMaterial
-from ..reportes.comunes import _nombre, _cedula 
+from ..reportes.comunes import _nombre, _cedula
 
 BLOQUE_IZQUIERDO = [
-        ("MEDIDORES", [
-            ("2000005", "Medidor G4,0 Diafragma Izq 6m³/h Digital"),
-            ("2000007", "Medidor G6,0 Diafragma Izq 10m³/hDigital"),
-            ("2000009", "Medidor G10 Diafragma Izq 16m³/h"),
-            ("2000013", "Medidor G40 Diafragma Izq 60m³/h Digital"),
-            ("2000063", "Medidor G25 Diafragma Izq 40m³/h Digital"),
-            ("2000064", "Medidor G2,5 Diafragma Izq 4m³/h Torn"),
-            ("2000905", "Medidor G1,6 Diafragma Der 2,5m³/h Torn"),
-            ("2000906", "Medidor G1,6 Diafragma Izq 2,5m³/h Torn"),
-            ("2000925", "Medidor G4 Diaf. Izq 6m³/h Digital 152mm"),
-            ("2000926", "Medidor G10 Diaf.Izq16m³/h Digital 209mm"),
-            ("2000927", "Medidor G16 Diaf.Izq25m³/h Digital 209mm"),
-            ("2001006", "Medidor G10 Diaf.Izq16m³/h Digital Slim"),
-        ]),
-        ("REGULADORES", [
-            ("2600017", "Reg unica etapa cortexbaja 6m3/h"),
-            ("2600951", "Reg primera etapa C1 0 - 10 m3/h TapaSeg"),
-            ("2600952", "Reg primera etapa C1 0 - 40 m3/h TapaSeg"),
-            ("2600953", "Reg primera etapa C1 11 - 25m3/h TapaSeg"),
-            ("2600954", "Reg primera etapa C2 26 - 40m3/h TapaSeg"),
-            ("2600955", "Reg primera etapa C3>81m3/h RP50 TapaSeg"),
-            ("2600956", "Reg segunda etapa C1 0 - 10 m3/h TapaSeg"),
-            ("2600957", "Reg segunda etapa C1 11 - 20m3/h TapaSeg"),
-            ("2600958", "Reg segunda etapa C2 > 31 m3/h TapaSeg"),
-            ("2600959", 'Reg unica etapa 0 - 4m3/h ½" h-h TapaSeg'),
-            ("2600960", 'Reg unica etapa 0 - 4m3/h ½" h-m26 TapaS'),
-            ("2600961", "Reg unica etapa C1 5 - 10 m3/h TapaSeg"),
-            ("2600962", "Reg unica etapa C2 11 - 25 m3/h TapaSeg"),
-            ("2600963", "Reg unica etapa C3 26 - 40 m3/h TapaSeg"),
-            ("2600964", "Reg unica etapa cortexbaja 6m3/h TapaSeg"),
-        ]),
-        ("VALVULAS", [
-            ("3000072", 'Valv bola BR ½"hNPTx½"hNPT maneral corto'),
-            ("3000074", 'Valv bola BR ½"mNPTx½"hNPT tuerca m26'),
-            ("3000075", 'Valv bola BR ½"mNPTx½"hNPT tuerca m32'),
-            ("3000076", 'Valv bola BR ¾"hNPTx¾"hNPT'),
-            ("3000078", 'Valv bola BR 1/8"mNPT toma de presion'),
-        ]),
-        ("CONECTORES", [
-            ("3000009", "Conector medidor G1,6 - G2,5"),
-            ("3000010", "Conector medidor G1,6 toma de presion"),
-            ("3000012", "Conector medidor G4,0 toma de presion"),
-            ("3000013", 'Conector medidor rosca 1¼"'),
-            ("3000014", 'Conector medidor rosca 1½"'),
-            ("3001513", 'Conector medidor G25 G2 ½"'),
-            ("3001517", 'Conector medidor G25 G2 ½" toma presion'),
-        ]),
-        ("ADAPTADORES", [
-            ("3000003", 'Adaptador BR ¾" mNPT x m26'),
-            ("3000004", 'Adaptador BR elevador ½"m26 x ½"mNPT'),
-        ]),
-        ("T8", [
-            ("T81", "Dispositivo T8 1/2"),
-            ("T82", "Dispositivo T8 3/4"),
-        ]),
-        ("EMPAQUES", [
-            ("EM01", "Empaque 3/4"),
-            ("EM02", "Empaque residencial"),
-            ("EM03", "Empaque universal"),
-        ]),
-    ]
+    ("MEDIDORES", [
+        ("2000005", "Medidor G4,0 Diafragma Izq 6m³/h Digital"),
+        ("2000007", "Medidor G6,0 Diafragma Izq 10m³/hDigital"),
+        ("2000009", "Medidor G10 Diafragma Izq 16m³/h"),
+        ("2000013", "Medidor G40 Diafragma Izq 60m³/h Digital"),
+        ("2000063", "Medidor G25 Diafragma Izq 40m³/h Digital"),
+        ("2000064", "Medidor G2,5 Diafragma Izq 4m³/h Torn"),
+        ("2000905", "Medidor G1,6 Diafragma Der 2,5m³/h Torn"),
+        ("2000906", "Medidor G1,6 Diafragma Izq 2,5m³/h Torn"),
+        ("2000925", "Medidor G4 Diaf. Izq 6m³/h Digital 152mm"),
+        ("2000926", "Medidor G10 Diaf.Izq16m³/h Digital 209mm"),
+        ("2000927", "Medidor G16 Diaf.Izq25m³/h Digital 209mm"),
+        ("2001006", "Medidor G10 Diaf.Izq16m³/h Digital Slim"),
+    ]),
+    ("REGULADORES", [
+        ("2600017", "Reg unica etapa cortexbaja 6m3/h"),
+        ("2600951", "Reg primera etapa C1 0 - 10 m3/h TapaSeg"),
+        ("2600952", "Reg primera etapa C1 0 - 40 m3/h TapaSeg"),
+        ("2600953", "Reg primera etapa C1 11 - 25m3/h TapaSeg"),
+        ("2600954", "Reg primera etapa C2 26 - 40m3/h TapaSeg"),
+        ("2600955", "Reg primera etapa C3>81m3/h RP50 TapaSeg"),
+        ("2600956", "Reg segunda etapa C1 0 - 10 m3/h TapaSeg"),
+        ("2600957", "Reg segunda etapa C1 11 - 20m3/h TapaSeg"),
+        ("2600958", "Reg segunda etapa C2 > 31 m3/h TapaSeg"),
+        ("2600959", 'Reg unica etapa 0 - 4m3/h ½" h-h TapaSeg'),
+        ("2600960", 'Reg unica etapa 0 - 4m3/h ½" h-m26 TapaS'),
+        ("2600961", "Reg unica etapa C1 5 - 10 m3/h TapaSeg"),
+        ("2600962", "Reg unica etapa C2 11 - 25 m3/h TapaSeg"),
+        ("2600963", "Reg unica etapa C3 26 - 40 m3/h TapaSeg"),
+        ("2600964", "Reg unica etapa cortexbaja 6m3/h TapaSeg"),
+    ]),
+    ("VALVULAS", [
+        ("3000072", 'Valv bola BR ½"hNPTx½"hNPT maneral corto'),
+        ("3000074", 'Valv bola BR ½"mNPTx½"hNPT tuerca m26'),
+        ("3000075", 'Valv bola BR ½"mNPTx½"hNPT tuerca m32'),
+        ("3000076", 'Valv bola BR ¾"hNPTx¾"hNPT'),
+        ("3000078", 'Valv bola BR 1/8"mNPT toma de presion'),
+    ]),
+    ("CONECTORES", [
+        ("3000009", "Conector medidor G1,6 - G2,5"),
+        ("3000010", "Conector medidor G1,6 toma de presion"),
+        ("3000012", "Conector medidor G4,0 toma de presion"),
+        ("3000013", 'Conector medidor rosca 1¼"'),
+        ("3000014", 'Conector medidor rosca 1½"'),
+        ("3001513", 'Conector medidor G25 G2 ½"'),
+        ("3001517", 'Conector medidor G25 G2 ½" toma presion'),
+    ]),
+    ("ADAPTADORES", [
+        ("3000003", 'Adaptador BR ¾" mNPT x m26'),
+        ("3000004", 'Adaptador BR elevador ½"m26 x ½"mNPT'),
+    ]),
+    ("T8", [
+        ("T81", "Dispositivo T8 1/2"),
+        ("T82", "Dispositivo T8 3/4"),
+    ]),
+    ("EMPAQUES", [
+        ("EM01", "Empaque 3/4"),
+        ("3000024", "Empaque caucho conec domic 21,4x15x4,3mm"),
+        ("EM03", "Empaque universal"),
+    ]),
+]
 
 BLOQUE_DERECHO = [
-        ("NIPLES", [
-            ("N01", 'Niple galv ½"x01"'),
-            ("N02", 'Niple galv ½"x01½"'),
-            ("N03", 'Niple galv ½"x02"'),
-            ("N04", 'Niple galv ½"x03"'),
-            ("N05", 'Niple galv ½"x04"'),
-            ("N06", 'Niple galv ½"x05"'),
-            ("N07", 'Niple galv ½"x06"'),
-            ("N08", 'Niple galv ½"x07"'),
-            ("N09", 'Niple galv ¾"x01"'),
-            ("N10", 'Niple galv ¾"x01½"'),
-            ("N11", 'Niple galv ¾"x02"'),
-            ("N12", 'Niple galv ¾"x03"'),
-            ("N13", 'Niple galv ¾"x04"'),
-            ("N14", 'Niple galv ¾"x05"'),
-            ("N15", 'Niple galv ¾"x06"'),
-            ("N16", 'Niple galv ¾"x07"'),
-        ]),
-        ("UNIONES", [
-            ("U01", 'Union galv ½" roscable'),
-            ("U02", 'Union galv ¾" roscable'),
-            ("UHH1", 'Universal ½ plana h-h'),
-        ]),
-        ("CODOS", [
-            ("C1", "Codo ½"),
-            ("C2", "Codo ¾"),
-            ("CC1", "Codo calle ½"),
-            ("CC2", "Codo calle ¾"),
-        ]),
-        ("B", [
-            ("B1", 'Bushing galv ¾" mnpt x ½" hnpt'),
-        ]),
-        ("AC", [
-            ("AC", "Anticorrosivo"),
-        ]),
-        ("PEGANTE", [
-            ("FA", "Fuerza alta"),
-            ("FM", "Fuerza media"),
-        ]),
-    ]
+    ("NIPLES", [
+        ("N01", 'Niple galv ½"x01"'),
+        ("N02", 'Niple galv ½"x01½"'),
+        ("N03", 'Niple galv ½"x02"'),
+        ("N04", 'Niple galv ½"x03"'),
+        ("N05", 'Niple galv ½"x04"'),
+        ("N06", 'Niple galv ½"x05"'),
+        ("N07", 'Niple galv ½"x06"'),
+        ("N08", 'Niple galv ½"x07"'),
+        ("N09", 'Niple galv ¾"x01"'),
+        ("N10", 'Niple galv ¾"x01½"'),
+        ("N11", 'Niple galv ¾"x02"'),
+        ("N12", 'Niple galv ¾"x03"'),
+        ("N13", 'Niple galv ¾"x04"'),
+        ("N14", 'Niple galv ¾"x05"'),
+        ("N15", 'Niple galv ¾"x06"'),
+        ("N16", 'Niple galv ¾"x07"'),
+    ]),
+    ("UNIONES", [
+        ("U01", 'Union galv ½" roscable'),
+        ("U02", 'Union galv ¾" roscable'),
+        ("UHH1", 'Universal ½ plana h-h'),
+    ]),
+    ("CODOS", [
+        ("C1", "Codo ½"),
+        ("C2", "Codo ¾"),
+        ("CC1", "Codo calle ½"),
+        ("CC2", "Codo calle ¾"),
+    ]),
+    ("B", [
+        ("B1", 'Bushing galv ¾" mnpt x ½" hnpt'),
+    ]),
+    ("AC", [
+        ("AC", "Anticorrosivo"),
+    ]),
+    ("PEGANTE", [
+        ("FA", "Fuerza alta"),
+        ("FM", "Fuerza media"),
+    ]),
+]
 
+# Códigos viejos que ahora se muestran bajo otro código en la planilla
+ALIAS_CODIGOS = {"EM02": "3000024"}
+
+
+def _asignados_unificados(e):
+    """agrupar_items(e) con los códigos viejos sumados al código nuevo."""
+    datos = {k: dict(v) for k, v in agrupar_items(e).items()}
+
+    for viejo, nuevo in ALIAS_CODIGOS.items():
+        if viejo not in datos:
+            continue
+        v = datos.pop(viejo)
+        d = datos.setdefault(nuevo, {"cantidad": 0, "seriales": []})
+        d["cantidad"] = (d.get("cantidad") or 0) + (v.get("cantidad") or 0)
+        d["seriales"] = list(d.get("seriales", [])) + list(v.get("seriales", []))
+
+    return datos
+
+
+def _resumen_ivt(e):
+    """Devuelve (consecutivo_inicial, cantidad, consecutivo_final)
+    a partir de las líneas de IVT de la entrega o devolución."""
+    rangos = list(
+        e.items.filter(ivt_inicial__isnull=False)
+        .values_list("ivt_inicial", "ivt_final")
+    )
+    if not rangos:
+        return "", "", ""
+
+    inicial = min(r[0] for r in rangos)
+    final = max(r[1] for r in rangos)
+    cantidad = sum(r[1] - r[0] + 1 for r in rangos)
+
+    return f"{inicial:05d}", cantidad, f"{final:05d}"
 
 def construir_pdf(e):
     """Recibe la entrega (o el formato vacio) y devuelve los bytes del PDF.
-    Hoja 1: materiales. Hoja 2: accesorios + texto legal + firmas."""
+    Hoja 1: materiales + resumen IVT. Hoja 2: accesorios + texto legal + firmas."""
     from io import BytesIO
     from xml.sax.saxutils import escape
 
@@ -147,7 +181,10 @@ def construir_pdf(e):
     cargo_asigna = ""
     fecha_txt = escape(e.fecha.strftime("%d/%m/%Y"))
 
-    asignados = agrupar_items(e)
+    asignados = _asignados_unificados(e)
+
+    ivt_ini, ivt_cant, ivt_fin = _resumen_ivt(e)
+    h_ivt = 16
 
     # ------------------------------------------------------------
     # Documento
@@ -191,6 +228,8 @@ def construir_pdf(e):
     st_legal = estilo("Legal", 8.5, False, align=TA_JUSTIFY, leading=12)
     st_lbl = estilo("Lbl", 8, True, align=TA_LEFT)
     st_val = estilo("Val", 8.5, False, align=TA_LEFT)
+    st_lbl_s = estilo("LblS", 6.5, True, align=TA_LEFT)
+    st_val_s = estilo("ValS", 7.5, True, align=TA_LEFT)
 
     # Etiquetas de categoria partidas en dos lineas (como en la planilla)
     etiquetas_cat = {
@@ -234,7 +273,7 @@ def construir_pdf(e):
     # ------------------------------------------------------------
     # Columnas (9): categoria | codigo | texto | cantidad | 5 seriales
     # ------------------------------------------------------------
-    base = [1.0, 1.9, 6.9, 1.5] + [1.92] * 5
+    base = [1.0, 1.9, 6.5, 1.9] + [1.92] * 5
     esc = ancho_util / (sum(base) * cm)
     anchos_col = [b * cm * esc for b in base]
     ancho_cat = anchos_col[0]
@@ -339,7 +378,7 @@ def construir_pdf(e):
     suma_hdr = sum(alto_hdr)
 
     # ------------------------------------------------------------
-    # HOJA 1: materiales -> llena toda la pagina
+    # HOJA 1: materiales + resumen IVT -> llena toda la pagina
     # ------------------------------------------------------------
     n_izq = sum(len(i) for _, i in BLOQUE_IZQUIERDO)
     alto_fila_izq = min(18, (alto_util - suma_hdr) / n_izq)
@@ -359,12 +398,15 @@ def construir_pdf(e):
     fijo = (
         suma_hdr + h_legal + h_firma_legal
         + 3 * h_firmas_fila + 2 * h_espacio
+        + h_ivt + 4
     )
     alto_fila_der = min(17, (alto_util - fijo) / n_der)
     tabla_der = construir_tabla(
         titulo_der, BLOQUE_DERECHO,
         alto_fila_der, alto_hdr, centrar_texto=True,
     )
+
+    w = ancho_util
 
     # --- Caja de texto legal + firma de recibido ---
     texto_legal = (
@@ -380,7 +422,6 @@ def construir_pdf(e):
         "cuando se presente un daño en las mismas, siempre y cuando su "
         "causa no sea por defecto de fábrica."
     )
-    w = ancho_util
     t_legal = Table(
         [
             [Paragraph(texto_legal, st_legal), "", "", ""],
@@ -400,6 +441,27 @@ def construir_pdf(e):
         ("TOPPADDING", (0, 0), (-1, 0), 8),
         ("BOTTOMPADDING", (0, 1), (-1, 1), 8),
         ("LINEBELOW", (2, 1), (2, 1), 0.7, colors.black),
+    ]))
+
+    # --- Caja del resumen IVT (hoja 1) ---
+    t_ivt = Table(
+        [[
+            Paragraph("IVT CONSECUTIVO INICIAL:", st_lbl_s), Paragraph(escape(str(ivt_ini)), st_val_s),
+            Paragraph("CANTIDAD:", st_lbl_s),                Paragraph(escape(str(ivt_cant)), st_val_s),
+            Paragraph("CONSECUTIVO FINAL:", st_lbl_s),       Paragraph(escape(str(ivt_fin)), st_val_s),
+        ]],
+        colWidths=[0.22 * w, 0.14 * w, 0.12 * w, 0.12 * w, 0.18 * w, 0.22 * w],
+        rowHeights=[h_ivt],
+        hAlign="CENTER",
+    )
+    t_ivt.setStyle(TableStyle([
+        ("GRID", (0, 0), (-1, -1), 0.6, colors.black),
+        ("BACKGROUND", (0, 0), (0, 0), gris_hdr),
+        ("BACKGROUND", (2, 0), (2, 0), gris_hdr),
+        ("BACKGROUND", (4, 0), (4, 0), gris_hdr),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 1),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
     ]))
 
     # --- Caja de nombres / cargos / firmas ---
@@ -434,6 +496,8 @@ def construir_pdf(e):
         tabla_izq,
         PageBreak(),
         tabla_der,
+        Spacer(1, 4),
+        t_ivt,
         Spacer(1, h_espacio),
         t_legal,
         Spacer(1, h_espacio),
@@ -468,13 +532,13 @@ def construir_excel(e):
         else "FECHA ASIGNACION"
     )
 
-
     nombre_tecnico = str(_nombre(e.tecnico) or "")
     cedula_tecnico = str(_cedula(e.tecnico) or "")
     nombre_asigna = ""
     fecha_txt = e.fecha.strftime("%d/%m/%Y")
 
-    asignados = agrupar_items(e)
+    asignados = _asignados_unificados(e)
+    ivt_ini, ivt_cant, ivt_fin = _resumen_ivt(e)
 
     wb = Workbook()
     ws = wb.active
@@ -667,9 +731,23 @@ def construir_excel(e):
                     ws.cell(r, 1).border = borde_fuerte
 
         # -------------------------------------------------
-        # FIRMA DE LA PRIMERA PÁGINA
+        # RESUMEN IVT + FIRMA DE LA PRIMERA PÁGINA
         # -------------------------------------------------
         if not es_derecho:
+            # Resumen IVT: consecutivo inicial, cantidad y consecutivo final
+            fila += 1
+            ws.cell(fila, 2, "IVT INICIAL:").font = fuente_firma
+            ws.cell(fila, 3, ivt_ini).alignment = alineacion_centro
+            ws.cell(fila, 4, "CANT:").font = fuente_firma
+            ws.cell(fila, 5, ivt_cant).alignment = alineacion_centro
+            ws.cell(fila, 6, "IVT FINAL:").font = fuente_firma
+            combinar_si_corresponde(fila, 7, 9)
+            ws.cell(fila, 7, ivt_fin).alignment = alineacion_centro
+            for col in range(2, 10):
+                ws.cell(fila, col).border = borde
+            ws.row_dimensions[fila].height = 20
+
+            # Firma
             fila += 1
             ws.cell(fila, 3, "FIRMA:")
             ws.cell(fila, 3).font = fuente_firma
@@ -805,8 +883,8 @@ def construir_excel(e):
     anchos = {
         "A": 4.5,
         "B": 13,
-        "C": 43,
-        "D": 10,
+        "C": 40,    # antes 43
+        "D": 12, 
         "E": 14,
         "F": 14,
         "G": 14,

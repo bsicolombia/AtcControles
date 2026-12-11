@@ -11,7 +11,7 @@ STATUS_ALMACEN = {"ALMA"}
 CODIGOS_EXCLUIDOS_VANTI = {
     "N01", "N02", "N03", "N04", "N05", "N06", "N07", "N08", "N09", "N10",
     "N11", "N12", "N13", "N14", "N15", "U01", "U02", "UHH1",
-    "C1", "C2", "CC1", "CC2", "B1", "AC", "FA", "FM",
+    "C1", "C2", "CC1", "CC2", "B1", "AC", "FA", "FM","3000024"
 }
 
 MATERIALES_SIN_ALERTA = set()

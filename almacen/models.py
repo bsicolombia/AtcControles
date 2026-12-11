@@ -652,6 +652,15 @@ class EntregaMaterial(models.Model):
         ordering = ["-fecha", "-id"]
         verbose_name = "Entrega o devolución"
         verbose_name_plural = "Entregas y devoluciones"
+        constraints = [
+            models.CheckConstraint(
+                    condition=(
+                        Q(ivt_inicial__isnull=True, ivt_final__isnull=True)
+                        | Q(ivt_inicial__isnull=False, ivt_final__gte=models.F("ivt_inicial"))
+                    ),
+                    name="ck_entregaitem_rango_ivt",
+                ),
+            ]
 
     def save(self, *args, **kwargs):
         es_nuevo = self.pk is None
