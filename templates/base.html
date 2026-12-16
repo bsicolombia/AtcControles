@@ -178,17 +178,17 @@
                             {# Resto de roles: menú original #}
                             <a href="{% url 'almacen:asignaciones' %}"
                             class="{% if u == 'asignaciones' %}activo{% endif %}">
-                                ... A. Asignaciones ...
+                                A. Asignaciones
                             </a>
 
                             <a href="{% url 'almacen:entregas' %}"
                             class="{% if u == 'entregas' %}activo{% endif %}">
-                                ... B. Entregas / Devoluciones ...
+                                B. Entregas / Devoluciones 
                             </a>
 
                             <a href="{% url 'almacen:inconsistencias' %}"
                             class="{% if u == 'inconsistencias' %}activo{% endif %}">
-                                ... C. Inconsistencias ...
+                                C. Inconsistencias
                             </a>
 
                         {% endif %}

@@ -113,6 +113,7 @@ class ConsultaOrdenView(RolRequeridoMixin, TemplateView):
                 if m.unidad_serializada_id
                 else None
             )
+            cod_prod = self._n(m.producto.codigo_producto)
 
             if u and u.numero_serie:
                 # Medidor
@@ -124,27 +125,27 @@ class ConsultaOrdenView(RolRequeridoMixin, TemplateView):
                 m.sap = (
                     por_serie.get(self._n(u.numero_serie))
                     or por_unidad.get(self._n(u.codigo))
+                    or por_producto.get(cod_prod)      # MB51 solo trae orden + material
                 )
 
             elif u:
                 # Regulador, válvula
-                m.identificador_consulta = ( 
+                m.identificador_consulta = (
                     f"{u.codigo} / {m.producto.codigo_producto}"
                 )
                 m.tipo_identificador = "Código de unidad / Código de Material"
 
-                m.sap = por_unidad.get(self._n(u.codigo))
+                m.sap = (
+                    por_unidad.get(self._n(u.codigo))
+                    or por_producto.get(cod_prod)      # MB51 solo trae orden + material
+                )
 
             else:
                 # Material por cantidad
-                m.identificador_consulta = (
-                    f"{m.producto.codigo_producto}"
-                )
+                m.identificador_consulta = f"{m.producto.codigo_producto}"
                 m.tipo_identificador = "Código de producto"
 
-                m.sap = por_producto.get(
-                    self._n(m.producto.codigo_producto)
-                )
+                m.sap = por_producto.get(cod_prod)
 
         inconsistencias = (
             Inconsistencia.objects

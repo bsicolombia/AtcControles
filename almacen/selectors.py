@@ -1,4 +1,5 @@
-﻿from .reportes.comunes import _nombre, _cedula 
+﻿from almacen.config_sap import CODIGOS_EXCLUIDOS_VANTI
+from .reportes.comunes import _nombre, _cedula 
 from openpyxl import Workbook
 from django.shortcuts import get_object_or_404
 from collections import OrderedDict
@@ -29,7 +30,15 @@ from .reportes.comunes import _nombre, _cedula
 
 User = get_user_model()
 
+def _excluido(producto):
+    return (producto.codigo_producto or "").strip().upper() in CODIGOS_EXCLUIDOS_VANTI
 
+def _ids_excluidos():
+    """IDs de los productos que no se concilian con SAP."""
+    return [
+        p.pk for p in Producto.objects.only("pk", "codigo_producto")
+        if _excluido(p)
+    ]
 
 def tecnicos_queryset():
     return (
@@ -119,44 +128,40 @@ def _five_total_por_tecnico_producto():
 
 
 def _sap_total_por_producto():
-    """Total reportado por SAP en la última carga, agrupado por producto."""
+    """
+    Total reportado por SAP en la última carga, agrupado por producto.
+    Los productos excluidos no se concilian: SAP se toma igual a CICB.
+    """
     ultima_carga = Mb51.objects.order_by("-fecha", "-pk").first()
+    datos = {}
 
-    if not ultima_carga:
-        return {}
-
-    registros = (
-        RegistroSAP.objects
-        .filter(
-            carga=ultima_carga,
-            producto__isnull=False,
-            tecnico__isnull=False,   # <-- agregar
+    if ultima_carga:
+        registros = (
+            RegistroSAP.objects
+            .filter(
+                carga=ultima_carga,
+                producto__isnull=False,
+                tecnico__isnull=False,
+            )
+            .values("producto_id")
+            .annotate(total=Sum("cantidad"))
         )
-        .values("producto_id")
-        .annotate(total=Sum("cantidad"))
-    )
+        datos = {r["producto_id"]: r["total"] or 0 for r in registros}
 
-    return {r["producto_id"]: r["total"] or 0 for r in registros}
+    # NUEVO: excluidos -> SAP igual a CICB
+    five = _five_total_por_producto()
+    for pid in _ids_excluidos():
+        datos[pid] = five.get(pid, 0)
 
-
+    return datos
 def _obtener_datos_sap():
-    """
-    Totales SAP por (técnico, producto).
-    Conserva las conciliaciones OK de cargas anteriores,
-    aunque la última carga haya ignorado registros repetidos.
-    """
-    from django.db.models import Q, Sum
-    from operaciones.models import RegistroSAP
-
     E = RegistroSAP.Estado
 
     registros = (
         RegistroSAP.objects
         .filter(
-            Q(estado=E.OK)
-            | Q(estado=E.ERROR, vigente=True)
-        )
-        .filter(
+            estado__in=[E.OK, E.ERROR],
+            vigente=True,
             tecnico__isnull=False,
             producto__isnull=False,
         )
@@ -168,7 +173,6 @@ def _obtener_datos_sap():
         (r["tecnico_id"], r["producto_id"]): r["total"] or 0
         for r in registros
     }
-
  
 def _unidades_con_sap(unidades):
     """
@@ -195,7 +199,7 @@ def _unidades_con_sap(unidades):
         (r["operacion_id"], r["producto_id"]): r["t"] or 0
         for r in (
             RegistroSAP.objects
-            .filter(Q(estado=E.OK) | Q(estado=E.ERROR, vigente=True))
+            .filter(estado__in=[E.OK, E.ERROR], vigente=True)
             .filter(operacion_id__in=ordenes, producto__isnull=False)
             .values("operacion_id", "producto_id")
             .annotate(t=Sum("cantidad"))
@@ -456,6 +460,8 @@ def _obtener_contexto_asignaciones(request):
             | Q(operacion__numero_orden__icontains=q)
         )
 
+    inconsistencias_qs = inconsistencias_qs.exclude(producto_id__in=_ids_excluidos())
+
     errores_agrupados = list(
         inconsistencias_qs
         .values("tecnico_id", "producto_id", "tipo")
@@ -635,6 +641,12 @@ def _obtener_contexto_asignaciones(request):
             asignados = datos["asignados"]
             five = datos["five"]
             sap = datos_sap.get((tecnico.pk, producto.pk), 0)
+
+            # NUEVO: si no se concilia, SAP se toma igual a CICB
+            if _excluido(producto):
+                sap = five
+
+            mayor_instalado = max(five, sap)
 
             mayor_instalado = max(five, sap)
             debe_tener = max(asignados - mayor_instalado, 0)
@@ -960,6 +972,7 @@ def _datos_reporte_tecnico(request):
     inconsistencias = list(
         Inconsistencia.objects
         .filter(tecnico_id=tecnico.pk, estado=Inconsistencia.Estado.PENDIENTE)
+        .exclude(producto_id__in=_ids_excluidos()) 
         .select_related("producto", "operacion")
         .order_by("tipo", "-pk")[:200]
     )

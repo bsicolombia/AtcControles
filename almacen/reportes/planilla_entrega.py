@@ -273,7 +273,7 @@ def construir_pdf(e):
     # ------------------------------------------------------------
     # Columnas (9): categoria | codigo | texto | cantidad | 5 seriales
     # ------------------------------------------------------------
-    base = [1.0, 1.9, 6.5, 1.9] + [1.92] * 5
+    base = [1.0, 2.9, 5.9, 1.9] + [1.8] * 5
     esc = ancho_util / (sum(base) * cm)
     anchos_col = [b * cm * esc for b in base]
     ancho_cat = anchos_col[0]

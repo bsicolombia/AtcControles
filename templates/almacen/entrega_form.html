@@ -454,7 +454,7 @@
       );
     }
 
-    ivtRangos.push({ inicial: v.ini, final: v.fin });
+    ivtRangos.push({ inicial: v.ini, final: v.fin, orden: Date.now() });
     ivtRangos.sort(function (a, b) { return a.inicial - b.inicial; });
 
     msg("Agregado IVT " + pad(v.ini) + " → " + pad(v.fin) +
@@ -559,22 +559,21 @@
 
   function asegurarLinea() {
     var l = enLinea(seleccionado.id);
-    if (!l) {
+
+    if (l) {
+      lineas.splice(lineas.indexOf(l), 1);   // se saca para subirlo
+    } else {
       l = {
         producto: seleccionado.id,
         nombre: seleccionado.nombre,
-        serializado: !!info.serializado &&
-          !(
-              String(seleccionado.nombre || "").toUpperCase().includes("REG ") ||
-              String(seleccionado.nombre || "").toUpperCase().includes("REGULADOR") ||
-              String(seleccionado.nombre || "").toUpperCase().includes("VALV") ||
-              String(seleccionado.nombre || "").toUpperCase().includes("VÁLV")
-          ),
+        serializado: !!info.serializado && !esMaterialPorCantidad(seleccionado),
         cantidad: 0,
         unidades: []
       };
-      lineas.push(l);
     }
+
+    l.orden = Date.now();
+    lineas.unshift(l);                       // queda de primero
     return l;
   }
 
@@ -653,7 +652,7 @@
         return msg("Ese serial ya está en la lista.", false);
       }
 
-      linea.unidades.push({ id: d.id, serial: d.serial });
+      linea.unidades.unshift({ id: d.id, serial: d.serial });
 
       msg("✓ " + d.serial + " — " + d.mensaje, true);
       pintarStock(disponible());
@@ -833,6 +832,7 @@ document.addEventListener("click", function (e) {
     lineas.forEach(function (l, i) {
 
       var tr = document.createElement("tr");
+          tr.dataset.orden = l.orden || 0;
       celda(tr, l.nombre);
 
       var det = document.createElement("td");
@@ -875,6 +875,7 @@ document.addEventListener("click", function (e) {
     ivtRangos.forEach(function (r, j) {
 
       var tr = document.createElement("tr");
+          tr.dataset.orden = r.orden || 0;
       celda(tr, "Informe de Visita Técnica (IVT)");
 
       var det = document.createElement("td");
@@ -892,6 +893,11 @@ document.addEventListener("click", function (e) {
 
       tb.appendChild(tr);
     });
+
+        // Lo más reciente arriba (materiales e IVT mezclados)
+    Array.from(tb.children)
+      .sort(function (a, b) { return b.dataset.orden - a.dataset.orden; })
+      .forEach(function (tr) { tb.appendChild(tr); });
 
     var hay = lineas.length || ivtRangos.length;
     $("vacio").style.display = hay ? "none" : "";
