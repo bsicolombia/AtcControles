@@ -1103,6 +1103,15 @@ main,
             <span>Material dañado</span>
             <strong>{{ total_danado }}</strong>
         </div>
+        <div class="contador-card alerta">
+            <span>Material perdido</span>
+            <strong>{{ total_perdida }}</strong>
+        </div>
+
+        <div class="contador-card alerta">
+            <span>Material en descuento</span>
+            <strong>{{ total_descuento }}</strong>
+        </div>
 
         <div class="contador-card">
             <span>Asignado a técnicos</span>
@@ -1351,6 +1360,8 @@ main,
                             <th class="num">Disponible<br>CICB</th>
                             <th class="num">Cantidad disponible<br>para VANTI</th>
                             <th class="num">Dañado<br>almacén</th>
+                            <th class="num">Perdido</th>
+                            <th class="num">Descuento</th>
                             <th class="num">Asignado<br>técnico</th>
                             <th class="num">En poder<br>técnicos</th>
                             <th class="num">Instalado<br>CICB</th>
@@ -1423,6 +1434,22 @@ main,
                                         <strong class="dato-danado">
                                             {{ i.cantidad_danada }}
                                         </strong>
+                                    {% else %}
+                                        <span class="cero">0</span>
+                                    {% endif %}
+                                </td>
+                                
+                                <td class="num">
+                                    {% if i.cantidad_perdida > 0 %}
+                                        <strong class="dato-danado">{{ i.cantidad_perdida }}</strong>
+                                    {% else %}
+                                        <span class="cero">0</span>
+                                    {% endif %}
+                                </td>
+
+                                <td class="num">
+                                    {% if i.cantidad_descuento > 0 %}
+                                        <strong class="dato-danado">{{ i.cantidad_descuento }}</strong>
                                     {% else %}
                                         <span class="cero">0</span>
                                     {% endif %}

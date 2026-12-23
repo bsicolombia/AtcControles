@@ -156,7 +156,7 @@ class UnidadListView(RolRequeridoMixin, BuscarMixin, ListView):
 
             qs = qs.filter(pk__in=ids_validos)
 
-        return qs
+        return qs.distinct()
 
 
     def get_context_data(self, **kwargs):
@@ -446,26 +446,43 @@ ENCABEZADOS_UNIDADES = [
 
 class _UnidadExportBase(UnidadListView):
     """Reutiliza los filtros de la lista, pero sin paginar ni renderizar."""
-
     def _responsable(self, u):
         a = u.asignacion_relevante
         tecnico = a.tecnico if a and a.tecnico_id else None
+
         nombre = (
             (tecnico.get_full_name() or tecnico.username).upper()
             if tecnico else ""
         )
+
         E = UnidadSerializada.Estado
 
         if u.estado == E.DISPONIBLE:
             return "Almacén"
+
         if u.estado == E.ASIGNADO:
             return nombre or "Sin técnico registrado"
+
         if u.estado == E.INSTALADO:
-            return f"{nombre} (técnico de la instalación)" if nombre else "Instalado - técnico no registrado"
+            return (
+                f"{nombre} (técnico de la instalación)"
+                if nombre
+                else "Instalado - técnico no registrado"
+            )
+
         if u.estado == E.DAÑADO:
             return "Almacén"
+
         if u.estado == E.BAJA:
             return "Devuelto / Fuera de servicio"
+
+        if u.estado in (E.PERDIDA, E.DESCUENTO):
+            return (
+                f"{nombre} (último responsable)"
+                if nombre
+                else "Sin responsable registrado"
+            )
+
         return "—"
 
     def filas(self):

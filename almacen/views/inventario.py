@@ -211,6 +211,9 @@ class InventarioListView(RolRequeridoMixin, BuscarMixin, ListView,):
                 inv.cantidad_danada or 0 for inv in inventarios
             )
 
+            ctx["total_perdida"] = sum(inv.cantidad_perdida or 0 for inv in inventarios)
+            ctx["total_descuento"] = sum(inv.cantidad_descuento or 0 for inv in inventarios)
+
             ctx["total_asignado"] = sum(
                 inv.asignado_estado or 0 for inv in inventarios
             )

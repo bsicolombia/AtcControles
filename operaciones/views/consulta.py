@@ -13,7 +13,7 @@ from operaciones.models import RegistroSAP, Operacion, TipoOperacion, Anomalia, 
 from almacen.models import UnidadSerializada, Inconsistencia, Asignacion
 from usuarios.mixins import RolRequeridoMixin
 from django.views.generic import TemplateView, View
-from usuarios.roles import ROLES_ALMACEN, ROLES_DIGITADOR
+from usuarios.roles import ROLES_ALMACEN, ROLES_DIGITADOR, ADMINISTRADOR, COORDINADOR
 from django.db.models import Q
 from django.contrib.auth import get_user_model
 
@@ -219,6 +219,12 @@ class ConsultaOrdenView(RolRequeridoMixin, TemplateView):
     # ---------- contexto principal ----------
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+
+        user = self.request.user
+        ctx["puede_gestionar"] = (
+            user.is_superuser
+            or getattr(user, "rol", None) in (ADMINISTRADOR, COORDINADOR)
+        )
 
         g = self.request.GET
         hoy = timezone.localdate()

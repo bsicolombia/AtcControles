@@ -1,5 +1,5 @@
 from django.urls import path
-
+from .exportar_excel import exportar_ordenes_excel
 from . import views
 
 app_name = "operaciones"
@@ -17,4 +17,5 @@ urlpatterns = [
     path("operacion/<int:pk>/editar/", views.OperacionUpdateView.as_view(), name="editar_instalacion"),
     path("operacion/<int:pk>/reabrir/", views.OperacionReabrirView.as_view(), name="operacion_reabrir"),
     path("validar-password-accion/", views.validar_password_accion, name="validar_password_accion"),
+    path("exportar/excel/", exportar_ordenes_excel, name="exportar_ordenes_excel"),
 ]

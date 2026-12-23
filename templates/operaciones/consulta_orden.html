@@ -61,7 +61,16 @@
 .btn-mini.warn:hover { background: #fef3c7; }
 .btn-mini.danger { border-color: #fecaca; background: #fff5f5; color: #b91c1c; }
 .btn-mini.danger:hover { background: #fee2e2; }
+/* Reactivar normal (sin inconsistencias): discreto */
+.btn-mini.gris-suave { border-color: #cbd5e1; background: #f8fafc; color: #475569; }
+.btn-mini.gris-suave:hover { background: #e2e8f0; }
 
+/* Reactivar con inconsistencias: llamativo */
+.btn-mini.con-inc {
+    border-color: #ef4444; background: #fee2e2; color: #991b1b; font-weight: 800;
+    box-shadow: 0 0 0 1px #fecaca;
+}
+.btn-mini.con-inc:hover { background: #fecaca; }
 /* TARJETAS */
 .cons-card { background: #fff; border: 1px solid var(--borde); border-radius: 7px; margin-bottom: 10px; }
 .cons-card-cab {
@@ -550,6 +559,10 @@ a.cel:hover { filter: brightness(.93); box-shadow: 0 0 0 1px currentColor; }
             <a href="{% url 'operaciones:consulta_orden' %}" class="btn-c gris">Limpiar</a>
         </div>
 
+        <button type="submit" formaction="{% url 'operaciones:exportar_ordenes_excel' %}">
+        Descargar Excel
+        </button>
+
     </form>
 
     {% if error_detalle %}
@@ -853,7 +866,7 @@ a.cel:hover { filter: brightness(.93); box-shadow: 0 0 0 1px currentColor; }
             <span class="cons-total">Total: <strong>{{ total_ordenes }}</strong></span>
         </div>
 
-        <div class="cons-scroll">
+                <div class="cons-scroll">
             <table class="tabla-c">
                 <thead>
                     <tr>
@@ -868,8 +881,11 @@ a.cel:hover { filter: brightness(.93); box-shadow: 0 0 0 1px currentColor; }
                         <th>FECHA</th>
                         <th>OBSERVACIONES</th>
                         <th class="centro">SOPORTE</th>
-                        <th class="centro">EDITAR</th>
                         <th class="centro">INCONSISTENCIAS</th>
+                        {% if puede_gestionar %}
+                            <th class="centro">EDITAR</th>
+                            <th class="centro">REACTIVAR</th>
+                        {% endif %}
                     </tr>
                 </thead>
 
@@ -900,10 +916,11 @@ a.cel:hover { filter: brightness(.93); box-shadow: 0 0 0 1px currentColor; }
                             <td>{% if o.tecnico %}{{ o.tecnico.get_full_name|default:o.tecnico.username }}{% else %}—{% endif %}</td>
 
                             <td>{% if o.usuario %}{{ o.usuario.get_full_name|default:o.usuario.username }}{% else %}—{% endif %}</td>
+
                             <td>
-                            {% if o.origen == 'APP_TECNICO' %}<span class="etq etq-ok">📱 Técnico</span>
-                            {% elif o.origen == 'CARGA_MASIVA' %}<span class="etq">Carga SAP</span>
-                            {% else %}<span class="etq etq-inc">⌨ Digitador</span>{% endif %}
+                                {% if o.origen == 'APP_TECNICO' %}<span class="etq etq-ok">📱 Técnico</span>
+                                {% elif o.origen == 'CARGA_MASIVA' %}<span class="etq">Carga SAP</span>
+                                {% else %}<span class="etq etq-inc">⌨ Digitador</span>{% endif %}
                             </td>
 
                             <td>
@@ -930,27 +947,35 @@ a.cel:hover { filter: brightness(.93); box-shadow: 0 0 0 1px currentColor; }
                             </td>
 
                             <td class="centro">
+                                {% if o.n_inc %}
+                                    <span class="etq etq-inc">⚠ {{ o.n_inc }}</span>
+                                {% else %}
+                                    <span class="cero">—</span>
+                                {% endif %}
+                            </td>
+
+                            {% if puede_gestionar %}
+                            <td class="centro">
                                 <a href="{% url 'operaciones:editar_instalacion' o.pk %}" class="btn-mini warn"
                                    onclick="return solicitarPassword(event, this, 'editar')">✏ Editar</a>
                             </td>
 
                             <td class="centro">
-                                {% if o.n_inc %}
-                                    <span class="etq etq-inc">⚠ {{ o.n_inc }}</span>
-
-                                    <form method="post" action="{% url 'operaciones:operacion_reabrir' o.pk %}" class="d-inline">
-                                        {% csrf_token %}
-                                        <button type="submit" class="btn-mini danger"
-                                                onclick="return solicitarPassword(event, this, 'reactivar')">↩ Reactivar</button>
-                                    </form>
-                                {% else %}
-                                    <span class="cero">—</span>
-                                {% endif %}
+                                <form method="post" action="{% url 'operaciones:operacion_reabrir' o.pk %}" class="d-inline">
+                                    {% csrf_token %}
+                                    <button type="submit"
+                                            class="btn-mini {% if o.n_inc %}danger con-inc{% else %}gris-suave{% endif %}"
+                                            title="{% if o.n_inc %}Esta orden tiene {{ o.n_inc }} inconsistencia(s) pendiente(s){% else %}Reactivar orden{% endif %}"
+                                            onclick="return solicitarPassword(event, this, 'reactivar')">
+                                        ↩ Reactivar{% if o.n_inc %} ⚠{% endif %}
+                                    </button>
+                                </form>
                             </td>
+                            {% endif %}
                         </tr>
                     {% empty %}
                         <tr>
-                            <td colspan="13" class="sin-datos">
+                            <td colspan="{% if puede_gestionar %}14{% else %}12{% endif %}" class="sin-datos">
                                 No se encontraron órdenes con los filtros seleccionados.
                                 {% if candidatas %}
                                     <div class="candidatas">

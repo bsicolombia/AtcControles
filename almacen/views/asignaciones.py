@@ -16,7 +16,8 @@ from ..selectors import _obtener_contexto_asignaciones, tecnicos_queryset
 from .mixins import FormPageMixin
 from ..forms import AsignacionForm
 from .. import services
-from ..models import EntregaItem, EntregaMaterial, Asignacion
+from ..models import EntregaItem, EntregaMaterial, Asignacion, NumeroProducto
+from django.http import JsonResponse
 
 User = get_user_model()
 
@@ -26,12 +27,32 @@ class AsignacionListView(RolRequeridoMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-
         ctx.update(_obtener_contexto_asignaciones(self.request))
-
         ctx["tecnicos_lista"] = tecnicos_queryset()
+
+        numeros = dict(NumeroProducto.objects.values_list("producto_id", "valor"))
+        ctx["productos"] = list(ctx["productos"])
+        for producto in ctx["productos"]:
+            producto.numero = numeros.get(producto.pk)
         return ctx
 
+    def post(self, request, *args, **kwargs):
+        producto_id = request.POST.get("producto", "")
+        valor = request.POST.get("valor", "").strip()
+
+        if not producto_id.isdecimal():
+            return JsonResponse({"ok": False}, status=400)
+
+        if not valor:  # casilla vacía: borra el número
+            NumeroProducto.objects.filter(producto_id=producto_id).delete()
+        elif valor.isdecimal() and int(valor) <= 2147483647:
+            NumeroProducto.objects.update_or_create(
+                producto_id=producto_id, defaults={"valor": int(valor)}
+            )
+        else:
+            return JsonResponse({"ok": False}, status=400)
+
+        return JsonResponse({"ok": True})
 # ============================================================
 # ASIGNACIONES · CREAR
 # ============================================================
@@ -190,6 +211,8 @@ class TecnicoDevolverView(RolRequeridoMixin, TemplateView):
                 )
 
                 g["pendiente"] += a.cantidad_pendiente
+        
+        self.ivt_rangos = services.rangos_ivt(tecnico=self.tecnico)
 
     # ==========================================================
     # CONSTRUIR CONTEXTO
@@ -229,6 +252,11 @@ class TecnicoDevolverView(RolRequeridoMixin, TemplateView):
             g["valor_danado"] = valores_post.get(
                 f"dan_{pid}", "0"
             )
+
+            g["error_perdida"] = errores_celdas.get(f"perd_{pid}", [])
+            g["error_descuento"] = errores_celdas.get(f"desc_{pid}", [])
+            g["valor_perdida"] = valores_post.get(f"perd_{pid}", "0")
+            g["valor_descuento"] = valores_post.get(f"desc_{pid}", "0")
 
         # ------------------------------------------------------
         # UNIDADES SERIALIZADAS
@@ -343,6 +371,8 @@ class TecnicoDevolverView(RolRequeridoMixin, TemplateView):
             if estado not in (
                 UnidadSerializada.Estado.DISPONIBLE,
                 UnidadSerializada.Estado.DAÑADO,
+                UnidadSerializada.Estado.PERDIDA,
+                UnidadSerializada.Estado.DESCUENTO,
             ):
 
                 codigo = (
@@ -366,158 +396,52 @@ class TecnicoDevolverView(RolRequeridoMixin, TemplateView):
 
         materiales_sin_cantidad = []
 
-        for g in grupos:
+        campos = (
+            ("disp", UnidadSerializada.Estado.DISPONIBLE),
+            ("dan", UnidadSerializada.Estado.DAÑADO),
+            ("perd", UnidadSerializada.Estado.PERDIDA),
+            ("desc", UnidadSerializada.Estado.DESCUENTO),
+        )
 
+        for g in grupos:
             producto = g["producto"]
             pendiente = int(g["pendiente"] or 0)
+            nombre = producto.nombre_completo
+            cantidades = []
+            valido = True
 
-            nombre = getattr(
-                producto,
-                "nombre_completo",
-                str(producto)
-            )
+            for prefijo, estado in campos:
+                campo = f"{prefijo}_{producto.pk}"
+                raw = request.POST.get(campo, "0").strip()
+                try:
+                    cantidad = int(raw or 0)
+                except ValueError:
+                    cantidad = -1
 
-            campo_disponible = f"disp_{producto.pk}"
-            campo_danado = f"dan_{producto.pk}"
+                if cantidad < 0:
+                    error_celda(campo, f"{nombre}: ingrese un entero de 0 en adelante.")
+                    valido = False
+                else:
+                    cantidades.append((campo, cantidad, estado))
 
-            # --------------------------------------------------
-            # LEER VALORES DEL FORMULARIO
-            # --------------------------------------------------
-
-            raw_disponible = request.POST.get(
-                campo_disponible, "0"
-            ).strip()
-
-            raw_danado = request.POST.get(
-                campo_danado, "0"
-            ).strip()
-
-            # --------------------------------------------------
-            # VALIDAR DISPONIBLE
-            # --------------------------------------------------
-
-            try:
-
-                disponible = int(raw_disponible or 0)
-
-            except (TypeError, ValueError):
-
-                error_celda(
-                    campo_disponible,
-                    f'{nombre}: "{raw_disponible}" no es una cantidad válida. '
-                    "Ingresa un número entero, por ejemplo: 0, 1, 2 o 3."
-                )
-
+            if not valido:
                 continue
 
-            # --------------------------------------------------
-            # VALIDAR DAÑADO
-            # --------------------------------------------------
+            total = sum(c for _, c, _ in cantidades)
 
-            try:
-
-                danado = int(raw_danado or 0)
-
-            except (TypeError, ValueError):
-
-                error_celda(
-                    campo_danado,
-                    f'{nombre}: "{raw_danado}" no es una cantidad válida. '
-                    "Ingresa un número entero, por ejemplo: 0, 1, 2 o 3."
+            if total > pendiente:
+                for campo, c, _ in cantidades:
+                    if c:
+                        error_celda(
+                            campo,
+                            f"{nombre}: ingresó {total} y solo hay {pendiente} pendientes.",
+                        )
+            elif total == 0:
+                materiales_sin_cantidad.append(f"{nombre} (pendiente: {pendiente})")
+            else:
+                por_cantidad.extend(
+                    (producto, c, estado) for _, c, estado in cantidades if c
                 )
-
-                continue
-
-            # --------------------------------------------------
-            # VALIDAR NÚMEROS NEGATIVOS
-            # --------------------------------------------------
-
-            cantidad_negativa = False
-
-            if disponible < 0:
-
-                error_celda(
-                    campo_disponible,
-                    f"{nombre}: la cantidad disponible no puede ser negativa."
-                )
-
-                cantidad_negativa = True
-
-            if danado < 0:
-
-                error_celda(
-                    campo_danado,
-                    f"{nombre}: la cantidad dañada no puede ser negativa."
-                )
-
-                cantidad_negativa = True
-
-            if cantidad_negativa:
-                continue
-
-            # --------------------------------------------------
-            # VALIDAR CANTIDAD MÁXIMA PENDIENTE
-            # --------------------------------------------------
-
-            total_producto = disponible + danado
-
-            if total_producto > pendiente:
-
-                mensaje = (
-                    f"{nombre}: ingresaste {total_producto} unidades "
-                    f"({disponible} disponibles y {danado} dañadas), "
-                    f"pero solamente tienes {pendiente} pendientes. "
-                    f"Debes ingresar una cantidad igual o inferior a "
-                    f"{pendiente}."
-                )
-
-                # Mostrar el error en los campos que tienen cantidad.
-                if disponible > 0:
-                    error_celda(
-                        campo_disponible,
-                        mensaje
-                    )
-
-                if danado > 0:
-                    error_celda(
-                        campo_danado,
-                        mensaje
-                    )
-
-                continue
-
-            # --------------------------------------------------
-            # IDENTIFICAR MATERIALES SIN CANTIDAD
-            # --------------------------------------------------
-
-            if total_producto == 0:
-
-                materiales_sin_cantidad.append(
-                    f"{nombre} (pendiente: {pendiente})"
-                )
-
-                continue
-
-            # --------------------------------------------------
-            # AGREGAR CANTIDADES VÁLIDAS
-            # --------------------------------------------------
-
-            if disponible > 0:
-
-                por_cantidad.append((
-                    producto,
-                    disponible,
-                    UnidadSerializada.Estado.DISPONIBLE,
-                ))
-
-            if danado > 0:
-
-                por_cantidad.append((
-                    producto,
-                    danado,
-                    UnidadSerializada.Estado.DAÑADO,
-                ))
-    
         # ======================================================
         # 3b. VALIDAR RANGOS DE IVT
         # ======================================================
@@ -569,6 +493,10 @@ class TecnicoDevolverView(RolRequeridoMixin, TemplateView):
                 cantidad
                 for producto, cantidad, estado in por_cantidad
             )
+            + sum(
+                fin - ini + 1
+                for ini, fin, estado in por_ivt
+            )
         )
 
         # ======================================================
@@ -586,8 +514,9 @@ class TecnicoDevolverView(RolRequeridoMixin, TemplateView):
                 mensaje = (
                     "No has indicado cantidades para devolver. "
                     f"Los materiales pendientes son: {detalle}. "
-                    "Ingresa una cantidad mayor que cero en Disponible "
-                    "o Dañado, o selecciona una unidad con código individual."
+                    "Ingresa una cantidad mayor que cero en alguno de los estados "
+                    "(Disponible, Dañado, Pérdida o Descuento), o selecciona "
+                    "una unidad con código individual."
                 )
 
                 errores.append(mensaje)
@@ -599,8 +528,9 @@ class TecnicoDevolverView(RolRequeridoMixin, TemplateView):
 
                     error_celda(
                         f"disp_{pid}",
-                        "Ingresa una cantidad mayor que cero en Disponible "
-                        "o Dañado para devolver este material."
+                        "Ingresa una cantidad mayor que cero en alguno de los estados "
+                        "(Disponible, Dañado, Pérdida o Descuento), o selecciona "
+                        "una unidad con código individual."
                     )
 
             else:
@@ -657,14 +587,30 @@ class TecnicoDevolverView(RolRequeridoMixin, TemplateView):
                 # UNIDADES CON CÓDIGO INDIVIDUAL
                 # ----------------------------------------------
 
-                for a, estado in por_serial:
+                bajas = (
+                    UnidadSerializada.Estado.PERDIDA,
+                    UnidadSerializada.Estado.DESCUENTO,
+                )
 
-                    devuelta = services.devolver(
-                        asignacion=a,
-                        usuario=request.user,
-                        observacion=obs,
-                        estado_retorno=estado,
-                    )
+                for a, estado in por_serial:
+                    if estado in bajas:
+                        services.registrar_perdida_descuento(
+                            producto=a.producto,
+                            unidad=a.unidad_serializada,
+                            tecnico=self.tecnico,
+                            nuevo_estado=estado,
+                            usuario=request.user,
+                            motivo=obs,
+                        )
+                        a.refresh_from_db()
+                        devuelta = a
+                    else:
+                        devuelta = services.devolver(
+                            asignacion=a,
+                            usuario=request.user,
+                            observacion=obs,
+                            estado_retorno=estado,
+                        )
 
                     unidad = devuelta.unidad_serializada
 
@@ -673,45 +619,44 @@ class TecnicoDevolverView(RolRequeridoMixin, TemplateView):
                         producto=devuelta.producto,
                         unidad=unidad,
                         asignacion=devuelta,
-                        serial=(
-                            getattr(unidad, "numero_serie", "") or unidad.codigo
-                        ),
+                        serial=unidad.numero_serie or unidad.codigo,
                         cantidad=1,
                         estado_retorno=estado,
                         observacion=obs,
                     )
 
-                # ----------------------------------------------
-                # MATERIALES POR CANTIDAD
-                # ----------------------------------------------
-
                 for producto, cantidad, estado in por_cantidad:
+                    if estado in bajas:
+                        services.registrar_perdida_descuento(
+                            producto=producto,
+                            cantidad=cantidad,
+                            tecnico=self.tecnico,
+                            nuevo_estado=estado,
+                            usuario=request.user,
+                            motivo=obs,
+                        )
+                        detalles = [{"asignacion": None, "cantidad": cantidad}]
+                    else:
+                        detalles = []
+                        services.devolver_cantidad(
+                            tecnico=self.tecnico,
+                            producto=producto,
+                            cantidad=cantidad,
+                            usuario=request.user,
+                            observacion=obs,
+                            estado_retorno=estado,
+                            detalle_devoluciones=detalles,
+                        )
 
-                    detalles = []
-
-                    services.devolver_cantidad(
-                        tecnico=self.tecnico,
-                        producto=producto,
-                        cantidad=cantidad,
-                        usuario=request.user,
-                        observacion=obs,
-                        estado_retorno=estado,
-                        detalle_devoluciones=detalles,
-                    )
-
-                    # Cada bloque devuelto queda registrado
-                    # con su asignación correspondiente.
                     for detalle in detalles:
-
                         EntregaItem.objects.create(
                             entrega=documento,
-                            producto=detalle["producto"],
+                            producto=producto,
                             asignacion=detalle["asignacion"],
                             cantidad=detalle["cantidad"],
                             estado_retorno=estado,
                             observacion=obs,
                         )
-                        
                                 # ----------------------------------------------
                 # IVT POR RANGO
                 # ----------------------------------------------
@@ -749,6 +694,7 @@ class TecnicoDevolverView(RolRequeridoMixin, TemplateView):
                 self.get_context_data(
                     errores_celdas=errores_celdas,
                     valores_post=valores_post,
+                    ivt_filas=filas_ivt,
                 )
             )
 

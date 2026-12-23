@@ -376,6 +376,12 @@
     border-color: #cbd5e1;
 }
 
+.tabla-wrap .chip-perdida {
+    color: #9a3412; background: #ffedd5; border-color: #fdba74;
+}
+.tabla-wrap .chip-descuento {
+    color: #9f1239; background: #ffe4e6; border-color: #fda4af;
+}
 /* BOTONES */
 .tabla-wrap .btn-pequeno {
     padding: 3px 5px;
@@ -942,19 +948,34 @@
 
                                     {% endif %}
 
-                                {% elif u.estado == "DANADO" %}
+                                    {% elif u.estado == "DANADO" %}
 
-                                    Almacén
+                                        Almacén
 
-                                {% elif u.estado == "BAJA" %}
+                                    {% elif u.estado == "BAJA" %}
 
-                                    Devuelto / Fuera de servicio
+                                        Devuelto / Fuera de servicio
 
-                                {% else %}
+                                    {% elif u.estado == "PERDIDA" or u.estado == "DESCUENTO" %}
 
-                                    —
+                                        {% if u.asignacion_relevante and u.asignacion_relevante.tecnico %}
 
-                                {% endif %}
+                                            {{ u.asignacion_relevante.tecnico.get_full_name|default:u.asignacion_relevante.tecnico.username|upper }}
+
+                                            <div class="suave">Último responsable</div>
+
+                                        {% else %}
+
+                                            <span class="suave">Sin responsable registrado</span>
+
+                                        {% endif %}
+
+                                    {% else %}
+
+                                        —
+
+                                    {% endif %}
+
 
                             </td>
 

@@ -221,10 +221,10 @@ def construir_pdf(e):
     st_hdr = estilo("Hdr", 8.5, True)
     st_cod = estilo("Cod", 8, False)
     st_cod_b = estilo("CodB", 8, True)
-    st_txt_c = estilo("TxtC", 8, False)
-    st_txt_l = estilo("TxtL", 8, False, align=TA_LEFT)
+    st_txt_c = estilo("TxtC", 9, False)
+    st_txt_l = estilo("TxtL", 9, False, align=TA_LEFT)
     st_cant = estilo("Cant", 8.5, True)
-    st_ser = estilo("Ser", 4.5, False)
+    st_ser = estilo("Ser", 5.2, False)      # 16 dígitos en un solo renglón
     st_legal = estilo("Legal", 8.5, False, align=TA_JUSTIFY, leading=12)
     st_lbl = estilo("Lbl", 8, True, align=TA_LEFT)
     st_val = estilo("Val", 8.5, False, align=TA_LEFT)
@@ -273,7 +273,7 @@ def construir_pdf(e):
     # ------------------------------------------------------------
     # Columnas (9): categoria | codigo | texto | cantidad | 5 seriales
     # ------------------------------------------------------------
-    base = [1.0, 2.9, 5.9, 1.9] + [1.8] * 5
+    base = [0.8, 1.9, 6.4, 1.6] + [2.0] * 5
     esc = ancho_util / (sum(base) * cm)
     anchos_col = [b * cm * esc for b in base]
     ancho_cat = anchos_col[0]
@@ -281,8 +281,8 @@ def construir_pdf(e):
     def cabecera(titulo_bloque):
         filas = [
             [
-                "",
                 Paragraph(f"NUMERO PLANILLA<br/>{escape(str(e.codigo))}", st_sub),
+                "",
                 Paragraph(escape(titulo_bloque), st_tit),
                 "", "", "", "", "", "",
             ],
@@ -307,6 +307,10 @@ def construir_pdf(e):
         estilos = [
             ("GRID", (1, 0), (8, 2), 0.8, colors.black),
             ("BACKGROUND", (1, 0), (8, 2), gris_hdr),
+            # Número de planilla: ocupa las dos primeras columnas
+            ("SPAN", (0, 0), (1, 0)),
+            ("BOX", (0, 0), (1, 0), 0.8, colors.black),
+            ("BACKGROUND", (0, 0), (1, 0), gris_hdr),
             ("SPAN", (2, 0), (8, 0)),
             ("SPAN", (2, 1), (3, 1)),
             ("SPAN", (5, 1), (8, 1)),
@@ -320,6 +324,16 @@ def construir_pdf(e):
         filas, estilos = cabecera(titulo_bloque)
         alturas = list(alto_hdr)
         st_texto = st_txt_c if centrar_texto else st_txt_l
+        ancho_texto = anchos_col[2] - 8  # ancho de la celda sin márgenes
+
+        def nombre_en_un_renglon(texto):
+            """Reduce la letra solo si el nombre no cabe en un renglón."""
+            ancho = stringWidth(texto, st_texto.fontName, st_texto.fontSize)
+            size = st_texto.fontSize * min(1, ancho_texto / ancho) if ancho else st_texto.fontSize
+            ajustado = ParagraphStyle(
+                "Ajustado", parent=st_texto, fontSize=size, leading=size + 1.5
+            )
+            return Paragraph(escape(texto), ajustado)
 
         fila_idx = 3
         for nombre_cat, items_cat in categorias:
@@ -333,7 +347,7 @@ def construir_pdf(e):
                 filas.append([
                     "",
                     Paragraph(escape(str(cod)), st_cod_b if cantidad else st_cod),
-                    Paragraph(escape(str(texto)), st_texto),
+                    nombre_en_un_renglon(str(texto)),
                     Paragraph(escape(str(cantidad)) if cantidad else "", st_cant),
                     *[Paragraph(escape(str(s)), st_ser) for s in seriales],
                 ])
@@ -368,13 +382,16 @@ def construir_pdf(e):
             ("RIGHTPADDING", (0, 3), (0, -1), 0),
             ("TOPPADDING", (0, 3), (0, -1), 0),
             ("BOTTOMPADDING", (0, 3), (0, -1), 0),
+            # Seriales: casi sin margen para que el número se vea completo
+            ("LEFTPADDING", (4, 3), (8, -1), 1),
+            ("RIGHTPADDING", (4, 3), (8, -1), 1),
         ])
 
         t = Table(filas, colWidths=anchos_col, rowHeights=alturas, hAlign="CENTER")
         t.setStyle(TableStyle(estilos))
         return t
 
-    alto_hdr = [32, 20, 18]  # puntos
+    alto_hdr = [32, 24, 22]  # la etiqueta de fecha cabe en 2 líneas
     suma_hdr = sum(alto_hdr)
 
     # ------------------------------------------------------------
@@ -561,8 +578,8 @@ def construir_excel(e):
     fuente_titulo = Font(name="Arial", size=11, bold=True)
     fuente_sub = Font(name="Arial", size=7, bold=True)
     fuente_encabezado = Font(name="Arial", size=7, bold=True)
-    fuente_item = Font(name="Arial", size=7)
-    fuente_item_bold = Font(name="Arial", size=7, bold=True)
+    fuente_item = Font(name="Arial", size=9)
+    fuente_item_bold = Font(name="Arial", size=9, bold=True)
     fuente_categoria = Font(name="Arial", size=8, bold=True)
     fuente_legal = Font(name="Arial", size=7)
     fuente_firma = Font(name="Arial", size=8, bold=True)
@@ -694,7 +711,7 @@ def construir_excel(e):
                 # Cinco columnas independientes para seriales.
                 for indice, serial in enumerate(seriales):
                     celda = ws.cell(fila, 5 + indice, serial or None)
-                    celda.font = Font(name="Arial", size=5.5)
+                    celda.font = Font(name="Arial", size=7)
                     celda.alignment = alineacion_centro
 
                 for col in range(2, 10):
@@ -882,14 +899,14 @@ def construir_excel(e):
     # -------------------------------------------------
     anchos = {
         "A": 4.5,
-        "B": 13,
-        "C": 40,    # antes 43
-        "D": 12, 
-        "E": 14,
-        "F": 14,
-        "G": 14,
-        "H": 14,
-        "I": 14,
+        "B": 12,
+        "C": 42,
+        "D": 11,
+        "E": 15,
+        "F": 15,
+        "G": 15,
+        "H": 15,
+        "I": 15,
     }
 
     for columna, ancho in anchos.items():

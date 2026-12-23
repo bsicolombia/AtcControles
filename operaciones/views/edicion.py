@@ -18,8 +18,8 @@ from ..models import Operacion, contexto_tipos, RegistroActividad
 from ..forms import OperacionEditarForm
 
 class OperacionUpdateView(
-    FormPageMixin,
     RolRequeridoMixin,
+    FormPageMixin,
     UpdateView,
 ):
     roles_permitidos = (ADMINISTRADOR, COORDINADOR)

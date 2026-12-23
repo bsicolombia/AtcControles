@@ -1,5 +1,6 @@
+from almacen.models import UnidadSerializada
 import os
-from almacen.models import UnidadSerializada, Categoria,Producto
+from almacen.models import Categoria,Producto
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator

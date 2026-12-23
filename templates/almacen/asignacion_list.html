@@ -8,6 +8,19 @@
 <link rel="stylesheet" href="{% static 'css/asignaciones.css' %}">
 
 <style>
+
+    .num-producto {
+    width: 62px;
+    height: 22px;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 800;
+    border: 1px solid #94a3b8;
+    border-radius: 4px;
+    background: #fff;
+}
+.num-producto.guardado { border-color: #16a34a; background: #dcfce7; }
+.num-producto.fallo    { border-color: #dc2626; background: #fee2e2; }
 /* =========================================================
    BASE Y VARIABLES
 ========================================================= */
@@ -921,6 +934,7 @@
     </div>
 
 
+
     <!-- ============================================================
          FILTROS
     ============================================================ -->
@@ -1021,6 +1035,10 @@
                                         {% if producto.presentacion %}<span>{{ producto.presentacion }}</span>{% endif %}
 
                                         <small>{{ producto.codigo_producto }}</small>
+                                        <input type="number" class="num-producto" min="0" step="1"
+                                            data-producto="{{ producto.pk }}"
+                                            value="{{ producto.numero|default_if_none:''|stringformat:'s' }}"
+                                            aria-label="Número de {{ producto.nombre }}">
                                     </div>
                                 </th>
                             {% endfor %}
@@ -1263,7 +1281,7 @@
 
 
 </div>
-
+{% csrf_token %}
 <script>
 (function () {
     var tabla = document.getElementById('ivtTabla');
@@ -1314,5 +1332,25 @@
     if (buscador) buscador.addEventListener('input', recalcular);
     recalcular();
 })();
+document.querySelectorAll('.num-producto').forEach(function (input) {
+    input.addEventListener('change', function () {
+        input.classList.remove('guardado', 'fallo');
+        if (input.validity.badInput) { input.classList.add('fallo'); return; }
+
+        var datos = new FormData();
+        datos.append('producto', input.dataset.producto);
+        datos.append('valor', input.value);
+
+        fetch(window.location.href, {
+            method: 'POST',
+            body: datos,
+            headers: { 'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value }
+        })
+        .then(function (r) {
+            input.classList.add(r.ok && !r.redirected ? 'guardado' : 'fallo');
+        })
+        .catch(function () { input.classList.add('fallo'); });
+    });
+});
 </script>
 {% endblock %}

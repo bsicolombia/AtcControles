@@ -582,7 +582,11 @@ def _obtener_contexto_asignaciones(request):
 
     productos = sorted(
         (p for p in productos_dict.values() if p is not None),
-        key=lambda p: (p.nombre or "", p.medida or ""),
+        key=lambda p: (
+            str(p.codigo_producto or "").strip() == "3000024",
+            (p.nombre or "").lower(),
+            (p.medida or "").lower(),
+        ),
     )
 
     bloques = sorted(

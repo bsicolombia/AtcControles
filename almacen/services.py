@@ -28,27 +28,204 @@ E = UnidadSerializada.Estado
 # ============================================================
 
 TRANSICIONES = {
-    E.DISPONIBLE: (
-        E.DAÑADO,
-        E.BAJA,
-    ),
+    E.DISPONIBLE: (E.DAÑADO, E.BAJA, E.PERDIDA, E.DESCUENTO),
+    E.ASIGNADO:   (E.PERDIDA, E.DESCUENTO),          # lo perdió el técnico
+    E.DAÑADO:     (E.DISPONIBLE, E.BAJA, E.PERDIDA, E.DESCUENTO),
+    E.INSTALADO:  (E.DAÑADO,),
+    E.BAJA:       (E.DISPONIBLE,),
+    E.PERDIDA:    (E.DISPONIBLE,),                   # apareció
+    E.DESCUENTO:  (E.DISPONIBLE,),                   # se revirtió el descuento
+}
 
-    E.DAÑADO: (
-        E.DISPONIBLE,
-        E.BAJA,
-    ),
-
-    E.INSTALADO: (
-        E.DAÑADO,
-    ),
-
-    E.BAJA: (
-        E.DISPONIBLE,
-    ),
+# Qué contador de Inventario representa cada estado
+CAMPO_INVENTARIO = {
+    E.DISPONIBLE: "cantidad_actual",
+    E.ASIGNADO:   "cantidad_asignada",
+    E.DAÑADO:     "cantidad_danada",
+    E.PERDIDA:    "cantidad_perdida",
+    E.DESCUENTO:  "cantidad_descuento",
 }
 
 
+# Pegar en services.py, justo DESPUÉS de la función cambiar_estado().
+# Usa imports y alias que ya existen en ese archivo.
 
+@transaction.atomic
+def registrar_perdida_descuento(
+    *,
+    producto,
+    nuevo_estado,          # E.PERDIDA o E.DESCUENTO
+    usuario,
+    motivo,
+    cantidad=1,
+    tecnico=None,          # None = sale del almacén
+    unidad=None,           # código o serial específico
+):
+    """Registra pérdida o descuento, unidad por unidad. Devuelve la cantidad."""
+    motivo = (motivo or "").strip()
+
+    if nuevo_estado not in (E.PERDIDA, E.DESCUENTO):
+        raise ErrorInventario("El estado debe ser pérdida o descuento.")
+    if not motivo:
+        raise ErrorInventario("El motivo es obligatorio.")
+
+    # ---------- 1) Una unidad específica (medidor, REG, VAL) ----------
+    if unidad is not None:
+        if unidad.producto_id != producto.pk:
+            raise ErrorInventario("La unidad no pertenece al producto.")
+        if tecnico is not None and not Asignacion.objects.filter(
+            unidad_serializada=unidad, tecnico=tecnico, estado=EstadoA.ASIGNADA,
+        ).exists():
+            raise ErrorInventario(f"{unidad.codigo} no está asignada a {tecnico}.")
+        cambiar_estado(unidad=unidad, nuevo_estado=nuevo_estado,
+                       usuario=usuario, motivo=motivo)
+        return 1
+
+    if isinstance(cantidad, bool) or not isinstance(cantidad, int) or cantidad < 1:
+        raise ErrorInventario("La cantidad debe ser un entero mayor que cero.")
+
+    # ---------- 2) Serializados pedidos por cantidad (REG / VAL) ----------
+    if producto.es_serializado:
+        if producto.requiere_numero_serie:
+            raise ErrorInventario("Seleccione el serial de la unidad.")
+
+        qs = UnidadSerializada.objects.select_for_update().filter(producto=producto)
+        if tecnico is None:
+            qs = qs.filter(estado=EstadoU.DISPONIBLE)
+        else:
+            ids = Asignacion.objects.filter(
+                tecnico=tecnico, producto=producto, estado=EstadoA.ASIGNADA,
+            ).values_list("unidad_serializada_id", flat=True)
+            qs = qs.filter(pk__in=list(ids), estado=EstadoU.ASIGNADO)
+
+        unidades = sorted(qs, key=_clave_codigo_unidad)
+        if len(unidades) < cantidad:
+            raise ErrorInventario(
+                f"Solo hay {len(unidades)} unidad(es) y se piden {cantidad}."
+            )
+
+        for u in unidades[:cantidad]:
+            cambiar_estado(unidad=u, nuevo_estado=nuevo_estado,
+                           usuario=usuario, motivo=motivo)
+        return cantidad
+
+    # ---------- 3) Material por cantidad ----------
+    etiqueta = UnidadSerializada.Estado(nuevo_estado).label
+    nota = f"{etiqueta}: {motivo}"
+    campo_entra = CAMPO_INVENTARIO[nuevo_estado]
+    campo_sale = "cantidad_actual" if tecnico is None else "cantidad_asignada"
+
+    inv = _inventario(producto)
+    if getattr(inv, campo_sale) < cantidad:
+        raise ErrorInventario(
+            f"Solo hay {getattr(inv, campo_sale)} unidad(es) "
+            f"de {producto.nombre_completo}."
+        )
+
+    movimientos = []   # [(asignacion, cantidad)]
+
+    if tecnico is None:
+        movimientos.append((None, cantidad))
+    else:
+        asigs = list(
+            Asignacion.objects
+            .select_for_update()
+            .filter(
+                tecnico=tecnico,
+                producto=producto,
+                estado=Asignacion.Estado.ASIGNADA,
+                unidad_serializada__isnull=True,
+            )
+            .order_by("fecha_asignacion", "pk")
+        )
+
+        # Solo contar el material que todavía está pendiente.
+        total = sum(a.cantidad_pendiente for a in asigs)
+        if total < cantidad:
+            raise ErrorInventario(f"{tecnico} solo tiene {total} unidad(es).")
+
+        resto = cantidad
+
+        for a in asigs:
+            if resto <= 0:
+                break
+
+            pendiente = a.cantidad_pendiente
+
+            if pendiente <= 0:
+                continue
+
+            tomar = min(resto, pendiente)
+
+            # Cantidad que permanece pendiente después de la pérdida.
+            nueva_cantidad = a.cantidad - tomar
+
+            if nueva_cantidad > 0:
+                a.cantidad = nueva_cantidad
+
+                # Si toda la cantidad restante ya está instalada,
+                # conservar la asignación como instalada.
+                if a.cantidad_instalada >= nueva_cantidad:
+                    a.estado = EstadoA.INSTALADA
+
+                a.save(update_fields=[
+                    "cantidad",
+                    "estado",
+                    "fecha_modificacion",
+                ])
+
+                # Crear registro independiente de la cantidad perdida.
+                asignacion_baja = Asignacion.objects.create(
+                    tecnico=a.tecnico,
+                    producto=producto,
+                    cantidad=tomar,
+                    cantidad_instalada=0,
+                    estado=EstadoA.DEVUELTA,
+                    fecha_asignacion=a.fecha_asignacion,
+                    observaciones=_sumar_observacion(
+                        a.observaciones,
+                        nota,
+                    ),
+                    usuario=a.usuario,
+                )
+            else:
+                # Toda la cantidad pendiente de esta asignación
+                # quedó registrada como pérdida o descuento.
+                a.estado = EstadoA.DEVUELTA
+                a.observaciones = _sumar_observacion(
+                    a.observaciones,
+                    nota,
+                )
+                a.save(update_fields=[
+                    "estado",
+                    "observaciones",
+                    "fecha_modificacion",
+                ])
+
+                asignacion_baja = a
+
+            movimientos.append((asignacion_baja, tomar))
+            resto -= tomar
+
+        if resto > 0:
+            raise ErrorInventario(
+                f"No fue posible registrar {cantidad} unidades. "
+                f"Quedaron {resto} sin procesar."
+            )
+
+    setattr(inv, campo_sale, getattr(inv, campo_sale) - cantidad)
+    setattr(inv, campo_entra, getattr(inv, campo_entra) + cantidad)
+    inv.save(update_fields=[campo_sale, campo_entra, "fecha_actualizacion"])
+
+    origen = f"Técnico responsable: {tecnico}." if tecnico else "Desde almacén."
+    for asignacion, cant in movimientos:
+        MovimientoInventario.objects.create(
+            producto=producto, asignacion=asignacion,
+            tipo_movimiento=Mov.AJUSTE, cantidad=cant, usuario=usuario,
+            observacion=f"{nota}. {origen}",
+        )
+
+    return cantidad
 import re
 
 def usa_codigos_por_cantidad(producto):
@@ -921,18 +1098,8 @@ def obtener_o_crear_operacion(*, numero_orden, cuenta_contrato, tipo,
 # ============================================================
 
 @transaction.atomic
-def cambiar_estado(
-    *,
-    unidad,
-    nuevo_estado,
-    usuario,
-    motivo,
-):
-    """
-    Cambia el estado de una unidad serializada
-    y registra el historial.
-    """
-
+def cambiar_estado(*, unidad, nuevo_estado, usuario, motivo):
+    """Cambia el estado de una unidad serializada y mueve los contadores."""
     unidad = (
         UnidadSerializada.objects
         .select_for_update()
@@ -941,64 +1108,62 @@ def cambiar_estado(
     )
 
     anterior = unidad.estado
+    nuevo_valor = nuevo_estado.value if hasattr(nuevo_estado, "value") else nuevo_estado
 
-    valores_permitidos = {
-        estado.value
-        if hasattr(estado, "value")
-        else estado
-        for estado in TRANSICIONES.get(
-            anterior,
-            ()
-        )
+    permitidos = {
+        e.value if hasattr(e, "value") else e
+        for e in TRANSICIONES.get(anterior, ())
     }
-
-    nuevo_valor = (
-        nuevo_estado.value
-        if hasattr(nuevo_estado, "value")
-        else nuevo_estado
-    )
-
-    if nuevo_valor not in valores_permitidos:
+    if nuevo_valor not in permitidos:
         raise ErrorInventario(
-            f"No se puede pasar de "
-            f"«{unidad.get_estado_display()}» "
-            "a ese estado."
+            f"No se puede pasar de «{unidad.get_estado_display()}» a ese estado."
         )
 
-    etiqueta_anterior = (
-        unidad.get_estado_display()
-    )
+    motivo = (motivo or "").strip()
+    if nuevo_valor in (E.PERDIDA, E.DESCUENTO) and not motivo:
+        raise ErrorInventario("El motivo es obligatorio para pérdida o descuento.")
+
+    etiqueta_anterior = unidad.get_estado_display()
+    responsable = ""
+
+    # Si estaba en manos de un técnico, se cierra su asignación
+    if anterior == E.ASIGNADO:
+        a = (
+            Asignacion.objects.select_for_update()
+            .select_related("tecnico")
+            .filter(unidad_serializada=unidad, estado=EstadoA.ASIGNADA)
+            .first()
+        )
+        if a:
+            responsable = f" Técnico responsable: {a.tecnico}."
+            a.estado = EstadoA.DEVUELTA
+            a.observaciones = _sumar_observacion(
+                a.observaciones,
+                f"Cierre por {UnidadSerializada.Estado(nuevo_valor).label.lower()}: {motivo}",
+            )
+            a.save(update_fields=["estado", "observaciones", "fecha_modificacion"])
 
     unidad.estado = nuevo_valor
     unidad.fecha_cambio_estado = timezone.now()
-
-    unidad.save(
-        update_fields=[
-            "estado",
-            "fecha_cambio_estado",
-        ]
+    unidad.observaciones = _sumar_observacion(
+        unidad.observaciones,
+        f"{unidad.get_estado_display()}: {motivo}",
     )
+    unidad.save(update_fields=["estado", "fecha_cambio_estado", "observaciones"])
 
-    # El inventario actual representa
-    # únicamente unidades disponibles.
-    ajuste = 0
-
-    if anterior == E.DISPONIBLE:
-        ajuste = -1
-
-    elif nuevo_valor == E.DISPONIBLE:
-        ajuste = 1
-
-    if ajuste:
+    # Contadores: sale del estado anterior y entra al nuevo
+    campo_sale = CAMPO_INVENTARIO.get(anterior)
+    campo_entra = CAMPO_INVENTARIO.get(nuevo_valor)
+    if campo_sale or campo_entra:
         inv = _inventario(unidad.producto)
-        inv.cantidad_actual = max(inv.cantidad_actual + ajuste, 0)
-
-        if nuevo_valor == E.DAÑADO:
-            inv.cantidad_danada += 1
-        elif anterior == E.DAÑADO:
-            inv.cantidad_danada = max(inv.cantidad_danada - 1, 0)
-
-        inv.save(update_fields=["cantidad_actual", "cantidad_danada", "fecha_actualizacion"])
+        campos = {"fecha_actualizacion"}
+        if campo_sale:
+            setattr(inv, campo_sale, max(getattr(inv, campo_sale) - 1, 0))
+            campos.add(campo_sale)
+        if campo_entra:
+            setattr(inv, campo_entra, getattr(inv, campo_entra) + 1)
+            campos.add(campo_entra)
+        inv.save(update_fields=list(campos))
 
     MovimientoInventario.objects.create(
         producto=unidad.producto,
@@ -1007,12 +1172,10 @@ def cambiar_estado(
         cantidad=1,
         usuario=usuario,
         observacion=(
-            f"Estado: {etiqueta_anterior} → "
-            f"{unidad.get_estado_display()}. "
-            f"{motivo}"
-        ),
+            f"Estado: {etiqueta_anterior} → {unidad.get_estado_display()}."
+            f"{responsable} {motivo}"
+        ).strip(),
     )
-
     return unidad
 
 
@@ -1273,11 +1436,15 @@ def devolver_cantidad(
 
             u.estado = estado_retorno
             u.fecha_cambio_estado = timezone.now()
+            u.observaciones = _sumar_observacion(
+                u.observaciones,
+                f"Devolución: {observacion}",
+            )
             u.save(update_fields=[
                 "estado",
                 "fecha_cambio_estado",
+                "observaciones",
             ])
-
             a.estado = EstadoA.DEVUELTA
             a.observaciones = _sumar_observacion(
                 a.observaciones,

@@ -224,6 +224,8 @@ class UnidadSerializada(models.Model):
         INSTALADO = "INSTALADO", "Instalado"
         DAÑADO = "DANADO", "Dañado"
         BAJA = "BAJA", "Baja"
+        PERDIDA = "PERDIDA", "Pérdida"
+        DESCUENTO = "DESCUENTO", "Descuento"
 
     remision = models.ForeignKey(
         RemisionIngreso, 
@@ -337,6 +339,9 @@ class Inventario(models.Model):
         "Cantidad dañada en almacén",
         default=0
     )
+    cantidad_perdida = models.PositiveIntegerField("Cantidad perdida", default=0)
+    cantidad_descuento = models.PositiveIntegerField("Cantidad por descuento", default=0)
+    
 
     class Meta:
         verbose_name = "Inventario"
@@ -652,15 +657,6 @@ class EntregaMaterial(models.Model):
         ordering = ["-fecha", "-id"]
         verbose_name = "Entrega o devolución"
         verbose_name_plural = "Entregas y devoluciones"
-        constraints = [
-            models.CheckConstraint(
-                    condition=(
-                        Q(ivt_inicial__isnull=True, ivt_final__isnull=True)
-                        | Q(ivt_inicial__isnull=False, ivt_final__gte=models.F("ivt_inicial"))
-                    ),
-                    name="ck_entregaitem_rango_ivt",
-                ),
-            ]
 
     def save(self, *args, **kwargs):
         es_nuevo = self.pk is None
@@ -697,6 +693,8 @@ class EntregaItem(models.Model):
         DANADO = "DANADO", "Dañado"
         ANULADO = "ANULADO", "Anulado"      # solo IVT
         PERDIDO = "PERDIDO", "Perdido"      # solo IVT
+        PERDIDA = "PERDIDA", "Pérdida"
+        DESCUENTO = "DESCUENTO", "Descuento"
 
     entrega = models.ForeignKey(
         EntregaMaterial, on_delete=models.CASCADE, related_name="items",
@@ -946,3 +944,7 @@ class MovimientoIVT(models.Model):
 
     class Meta:
         ordering = ["-fecha", "-id"]
+
+class NumeroProducto(models.Model):
+    producto_id = models.PositiveBigIntegerField(unique=True)
+    valor = models.PositiveIntegerField()

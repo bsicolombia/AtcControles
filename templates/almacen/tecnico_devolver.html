@@ -307,29 +307,29 @@ Devolver material · {{ tecnico.get_full_name|default:tecnico.username }}
         {% csrf_token %}
 
         {% if grupos %}
-
         <div class="card" style="border-left:5px solid #1f3a5f">
 
             <h3>📦 Material por cantidad</h3>
 
             <p class="ayuda">
-                Indique cuántas unidades regresan disponibles
-                y cuántas regresan dañadas.
+                Distribuye las unidades pendientes entre los cuatro estados.
+                La suma no puede superar la cantidad asignada pendiente.
             </p>
 
             <table>
                 <thead>
                     <tr>
                         <th>Material</th>
-                        <th>Stock</th>
-                        <th>Devolucion</th>
+                        <th>Pendiente</th>
+                        <th>Disponible</th>
                         <th>Dañado</th>
+                        <th>Pérdida</th>
+                        <th>Descuento</th>
                     </tr>
                 </thead>
 
                 <tbody>
                     {% for g in grupos %}
-
                     <tr>
                         <td>
                             <strong>{{ g.producto.nombre_completo }}</strong>
@@ -340,46 +340,73 @@ Devolver material · {{ tecnico.get_full_name|default:tecnico.username }}
                         <td>{{ g.pendiente }}</td>
 
                         <td class="{% if g.error_disponible %}fila-error{% endif %}">
-                          <input
+                            <input
                                 type="number"
+                                name="disp_{{ g.producto.pk }}"
                                 min="0"
                                 max="{{ g.pendiente }}"
                                 step="1"
                                 required
-                                name="disp_{{ g.producto.pk }}"
                                 value="{{ g.valor_disponible }}"
                                 class="{% if g.error_disponible %}campo-error{% endif %}"
                             >
-
-                          {% for error in g.error_disponible %}
-                              <small class="error-celda">{{ error }}</small>
-                          {% endfor %}
-                      </td>
+                            {% for error in g.error_disponible %}
+                                <small class="error-celda">{{ error }}</small>
+                            {% endfor %}
+                        </td>
 
                         <td class="{% if g.error_danado %}fila-error{% endif %}">
-                          <input
-                                  type="number"
-                                  min="0"
-                                  max="{{ g.pendiente }}"
-                                  step="1"
-                                  required
-                                  name="dan_{{ g.producto.pk }}"
-                                  value="{{ g.valor_danado }}"
-                                  class="{% if g.error_danado %}campo-error{% endif %}"
-                              >
+                            <input
+                                type="number"
+                                name="dan_{{ g.producto.pk }}"
+                                min="0"
+                                max="{{ g.pendiente }}"
+                                step="1"
+                                required
+                                value="{{ g.valor_danado }}"
+                                class="{% if g.error_danado %}campo-error{% endif %}"
+                            >
+                            {% for error in g.error_danado %}
+                                <small class="error-celda">{{ error }}</small>
+                            {% endfor %}
+                        </td>
 
-                        {% for error in g.error_danado %}
-                            <small class="error-celda">{{ error }}</small>
-                        {% endfor %}
-                      </td>
+                        <td class="{% if g.error_perdida %}fila-error{% endif %}">
+                            <input
+                                type="number"
+                                name="perd_{{ g.producto.pk }}"
+                                min="0"
+                                max="{{ g.pendiente }}"
+                                step="1"
+                                required
+                                value="{{ g.valor_perdida }}"
+                                class="{% if g.error_perdida %}campo-error{% endif %}"
+                            >
+                            {% for error in g.error_perdida %}
+                                <small class="error-celda">{{ error }}</small>
+                            {% endfor %}
+                        </td>
+
+                        <td class="{% if g.error_descuento %}fila-error{% endif %}">
+                            <input
+                                type="number"
+                                name="desc_{{ g.producto.pk }}"
+                                min="0"
+                                max="{{ g.pendiente }}"
+                                step="1"
+                                required
+                                value="{{ g.valor_descuento }}"
+                                class="{% if g.error_descuento %}campo-error{% endif %}"
+                            >
+                            {% for error in g.error_descuento %}
+                                <small class="error-celda">{{ error }}</small>
+                            {% endfor %}
+                        </td>
                     </tr>
-
                     {% endfor %}
                 </tbody>
             </table>
-
         </div>
-
         {% endif %}
 
 
@@ -428,7 +455,7 @@ Devolver material · {{ tecnico.get_full_name|default:tecnico.username }}
                         </td>
 
                         <td>
-                            <strong>{{ a.unidad_serializada.codigo }}</strong>
+                            <strong>{{ a.producto.codigo_producto }}</strong>
                         </td>
 
                         <td>
@@ -436,31 +463,35 @@ Devolver material · {{ tecnico.get_full_name|default:tecnico.username }}
                         </td>
 
                         <td class="{% if a.error_estado %}fila-error{% endif %}">
+                        <select
+                            name="estado_ser_{{ a.pk }}"
+                            class="{% if a.error_estado %}campo-error{% endif %}"
+                        >
+                            <option value="DISPONIBLE"
+                                {% if a.valor_estado == "DISPONIBLE" %}selected{% endif %}>
+                                Disponible
+                            </option>
 
-                          <select
-                              name="estado_ser_{{ a.pk }}"
-                              class="{% if a.error_estado %}campo-error{% endif %}"
-                          >
-                              <option
-                                  value="DISPONIBLE"
-                                  {% if a.valor_estado == "DISPONIBLE" %}selected{% endif %}
-                              >
-                                  Disponible
-                              </option>
+                            <option value="DANADO"
+                                {% if a.valor_estado == "DANADO" %}selected{% endif %}>
+                                Dañado
+                            </option>
 
-                              <option
-                                  value="DANADO"
-                                  {% if a.valor_estado == "DANADO" %}selected{% endif %}
-                              >
-                                  Dañado
-                              </option>
-                          </select>
+                            <option value="PERDIDA"
+                                {% if a.valor_estado == "PERDIDA" %}selected{% endif %}>
+                                Pérdida
+                            </option>
 
-                          {% for error in a.error_estado %}
-                              <small class="error-celda">{{ error }}</small>
-                          {% endfor %}
+                            <option value="DESCUENTO"
+                                {% if a.valor_estado == "DESCUENTO" %}selected{% endif %}>
+                                Descuento
+                            </option>
+                        </select>
 
-                      </td>
+                        {% for error in a.error_estado %}
+                            <small class="error-celda">{{ error }}</small>
+                        {% endfor %}
+                    </td>
                     </tr>
 
                     {% endfor %}
@@ -583,5 +614,38 @@ Devolver material · {{ tecnico.get_full_name|default:tecnico.username }}
     
 
 </div>
+<script>
+(() => {
+  const tbody = document.getElementById("ivt-filas");
+  const boton = document.getElementById("btn-add-ivt");
+  if (!tbody || !boton) return;
 
+  const calcular = () => tbody.querySelectorAll("tr").forEach(tr => {
+    const ini = Number(tr.querySelector('[name="ivt_ini"]').value);
+    const fin = Number(tr.querySelector('[name="ivt_fin"]').value);
+    tr.querySelector(".ivt-cant").textContent =
+      ini > 0 && fin >= ini ? fin - ini + 1 : "—";
+  });
+
+  boton.addEventListener("click", () => {
+    tbody.insertAdjacentHTML("beforeend", `<tr>
+      <td><input type="number" min="1" name="ivt_ini"></td>
+      <td><input type="number" min="1" name="ivt_fin"></td>
+      <td class="ivt-cant">—</td>
+      <td><select name="ivt_estado">
+        <option value="DISPONIBLE">Disponible (vuelve al almacén)</option>
+        <option value="ANULADO">Anulado</option>
+        <option value="PERDIDO">Perdido</option>
+      </select></td>
+      <td><button type="button" class="btn sec ivt-quitar">×</button></td>
+    </tr>`);
+  });
+
+  tbody.addEventListener("click", e => {
+    if (e.target.classList.contains("ivt-quitar")) e.target.closest("tr").remove();
+  });
+  tbody.addEventListener("input", calcular);
+  calcular();
+})();
+</script>
 {% endblock %}
